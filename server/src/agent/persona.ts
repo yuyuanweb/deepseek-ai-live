@@ -1,26 +1,9 @@
-import { isSpeechAction, SPEECH_ACTIONS, type SpeechAction, type ViewerEventKind } from '@bcdh/shared';
+import { isSpeechAction, SPEECH_ACTIONS, type SpeechAction } from '@bcdh/shared';
 import { z } from 'zod';
 import { BRIEFING_DATE, INDUSTRY_BRIEFING } from '../knowledge/briefing';
 import { catalogIds, describeBoardImages, describeCatalog, resolveBoardImage } from '../knowledge/catalog';
-
-export interface PromptMessage {
-  source: 'viewer' | 'system';
-  userName: string;
-  kind: ViewerEventKind | 'system';
-  text: string;
-  valueCny: number;
-  note?: string;
-}
-
-function sanitizeForPrompt(text: string): string {
-  return text
-    .replace(/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/g, '')
-    .replace(/\r?\n+/g, ' ')
-    .replace(/</g, '＜')
-    .replace(/>/g, '＞')
-    .replace(/\s+/g, ' ')
-    .trim();
-}
+import { sanitizeForPrompt } from '../moderation/moderator';
+import type { PendingMessage } from './message-scheduler';
 
 export const MAX_SPEECH_LENGTH = 160;
 const MAX_BOARD_POINTS = 5;
@@ -143,7 +126,7 @@ export function looksLikeTypedGift(text: string): boolean {
   return /送出|赠送|投喂了|打赏了|上了?舰|开通了?(舰长|提督|总督)|(舰长|提督|总督|嘉年华|小电视|灯牌|火箭).{0,6}[x×*＊]\s*\d/i.test(text);
 }
 
-function formatMessage(m: PromptMessage, index: number): string {
+function formatMessage(m: PendingMessage, index: number): string {
   const tag = { danmaku: '弹幕', gift: '礼物', superchat: `醒目留言 ¥${m.valueCny}`, system: 'system' }[m.kind];
   const safeUser = sanitizeForPrompt(m.userName);
   const safeNote = m.note ? sanitizeForPrompt(m.note) : '';
@@ -153,7 +136,7 @@ function formatMessage(m: PromptMessage, index: number): string {
   return `#${index + 1} [${tag}]${who}: ${safeText}${fake}`;
 }
 
-export function buildBatchPrompt(batch: PromptMessage[], context: string): string {
+export function buildBatchPrompt(batch: PendingMessage[], context: string): string {
   return `（${context}）
 <messages>
 ${batch.map(formatMessage).join('\n')}

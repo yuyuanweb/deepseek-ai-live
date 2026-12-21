@@ -23,7 +23,11 @@ const EnvSchema = z
     ADMIN_TOKEN: z.string().min(16, 'ADMIN_TOKEN 至少 16 位'),
     DATA_DIR: z.string().default('data'),
     AI_NAME: z.string().default('大肥鱼'),
-    DANMAKU_SOURCE: z.enum(['mock']).default('mock'),
+    DANMAKU_SOURCE: z.enum(['bilibili', 'mock']).default('mock'),
+    BILI_ACCESS_KEY_ID: optionalString,
+    BILI_ACCESS_KEY_SECRET: optionalString,
+    BILI_APP_ID: optionalString,
+    BILI_ANCHOR_CODE: optionalString,
 
     LLM_CHAT_BASE_URL: z.string().url().default('https://api.deepseek.com'),
     LLM_CHAT_API_KEY: z.string().min(1, 'LLM_CHAT_API_KEY 未配置'),
@@ -63,11 +67,18 @@ const EnvSchema = z
     ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
     ALERT_WEBHOOK_URL: optionalString,
 
+    MODERATION_WORDS_FILE: optionalString,
+
     LOG_LLM_IO: z.enum(['true', 'false', '1', '0']).default('true'),
     LOG_RETENTION_DAYS: z.coerce.number().int().min(0).max(365).default(14),
     LOG_SUMMARY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
   })
   .superRefine((env, ctx) => {
+    if (env.DANMAKU_SOURCE === 'bilibili') {
+      for (const key of ['BILI_ACCESS_KEY_ID', 'BILI_ACCESS_KEY_SECRET', 'BILI_APP_ID', 'BILI_ANCHOR_CODE'] as const) {
+        if (!env[key]) ctx.addIssue({ code: 'custom', path: [key], message: `DANMAKU_SOURCE=bilibili 时必须配置 ${key}` });
+      }
+    }
     if (env.TTS_PROVIDER === 'doubao' && !env.DOUBAO_TTS_API_KEY && !(env.DOUBAO_TTS_APP_ID && env.DOUBAO_TTS_ACCESS_TOKEN)) {
       ctx.addIssue({
         code: 'custom',
@@ -166,12 +177,22 @@ function buildConfig() {
     webDistDir: resolve(ROOT_DIR, 'web/dist'),
     aiName: env.AI_NAME,
     modelLabel: env.AI_MODEL_LABEL ?? chat.model,
-    danmaku: { source: 'mock' as const },
+    danmaku:
+      env.DANMAKU_SOURCE === 'bilibili'
+        ? {
+            source: 'bilibili' as const,
+            accessKeyId: env.BILI_ACCESS_KEY_ID!,
+            accessKeySecret: env.BILI_ACCESS_KEY_SECRET!,
+            appId: Number(env.BILI_APP_ID),
+            anchorCode: env.BILI_ANCHOR_CODE!,
+          }
+        : { source: 'mock' as const },
     llm: { chat, fallback, billing: env.LLM_BILLING },
     tts: buildTtsConfig(env),
     ttsCacheMaxBytes: env.TTS_CACHE_MAX_MB * 1024 * 1024,
     budget: { dailyLimitCny: env.BUDGET_DAILY_CNY, degradeRatio: env.BUDGET_DEGRADE_RATIO },
     alert: env.ALERT_WEBHOOK_URL ? { kind: env.ALERT_WEBHOOK_KIND, url: env.ALERT_WEBHOOK_URL } : null,
+    moderation: { customWordsFile: env.MODERATION_WORDS_FILE ? resolve(ROOT_DIR, env.MODERATION_WORDS_FILE) : undefined },
     logging: {
       logLlmIo: env.LOG_LLM_IO === 'true' || env.LOG_LLM_IO === '1',
       retentionDays: env.LOG_RETENTION_DAYS,
@@ -182,4 +203,5 @@ function buildConfig() {
 
 export type AppConfig = ReturnType<typeof buildConfig>;
 export type TtsConfig = AppConfig['tts'];
+export type BilibiliConfig = Extract<AppConfig['danmaku'], { source: 'bilibili' }>;
 export const config: AppConfig = buildConfig();

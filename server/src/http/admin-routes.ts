@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AdminStatus, LogsResponse } from '@bcdh/shared';
+import type { MessageScheduler } from '../agent/message-scheduler';
 import type { BudgetGuard } from '../budget/budget-guard';
 import type { LiveLog } from '../core/live-log';
 import { SlidingWindowLimiter } from '../core/rate-limiter';
@@ -14,6 +15,7 @@ export interface AdminDeps {
   source: DanmakuSource;
   mockSource: MockSource;
   budget: BudgetGuard;
+  scheduler: MessageScheduler;
   hub: StageHub;
   liveLog: LiveLog;
   onSay: (text: string) => void;
@@ -82,7 +84,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         budget: deps.budget.status(),
         source: { name: deps.source.name, connected: deps.source.isConnected() },
         onAir: true,
-        pendingMessages: 0,
+        pendingMessages: deps.scheduler.size,
       }));
 
       admin.post('/danmaku', async (req, reply) => {
@@ -90,6 +92,20 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
         deps.liveLog.record('admin', { action: 'mock_danmaku', ...body.data });
         deps.mockSource.inject(body.data);
+        return { ok: true };
+      });
+
+      admin.post('/activity', async (req, reply) => {
+        const body = z.object({ kind: z.enum(['enter', 'like']), userName: z.string().trim().min(1).max(20) }).safeParse(req.body);
+        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+        deps.mockSource.injectActivity(body.data.kind, body.data.userName);
+        return { ok: true };
+      });
+
+      admin.post('/live-status', async (req, reply) => {
+        const body = z.object({ status: z.enum(['start', 'end']) }).safeParse(req.body);
+        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+        deps.mockSource.injectLiveStatus(body.data.status);
         return { ok: true };
       });
 
