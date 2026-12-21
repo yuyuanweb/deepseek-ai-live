@@ -2,6 +2,8 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AdminStatus, LogsResponse } from '@bcdh/shared';
+import type { Director } from '../agent/director';
+import type { LiveControl } from '../agent/live-control';
 import type { MessageScheduler } from '../agent/message-scheduler';
 import type { BudgetGuard } from '../budget/budget-guard';
 import type { LiveLog } from '../core/live-log';
@@ -14,13 +16,21 @@ export interface AdminDeps {
   adminToken: string;
   source: DanmakuSource;
   mockSource: MockSource;
+  director: Director;
+  liveControl: LiveControl;
   budget: BudgetGuard;
   scheduler: MessageScheduler;
   hub: StageHub;
   liveLog: LiveLog;
-  onSay: (text: string) => void;
-  onClearBoard: () => void;
 }
+
+const OpSchema = z.discriminatedUnion('op', [
+  z.object({ op: z.literal('clear_board') }),
+  z.object({ op: z.literal('scene'), value: z.string().max(20) }),
+  z.object({ op: z.literal('panel'), value: z.enum(['none', 'status', 'danmaku']) }),
+  z.object({ op: z.literal('recommend'), value: z.string().max(40) }),
+  z.object({ op: z.literal('code'), value: z.string().trim().min(2).max(80) }),
+]);
 
 const InjectSchema = z.object({
   userName: z.string().trim().min(1).max(20),
@@ -30,6 +40,10 @@ const InjectSchema = z.object({
 });
 
 const SaySchema = z.object({ text: z.string().trim().min(1).max(120) });
+const SettingsSchema = z
+  .object({ idleTalk: z.boolean(), soundEnabled: z.boolean(), shopCart: z.boolean() })
+  .partial()
+  .refine((patch) => Object.values(patch).some((v) => v !== undefined));
 
 const AUTH_FAIL_LIMIT = 10;
 const AUTH_FAIL_WINDOW_MS = 60_000;
@@ -76,14 +90,14 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
       });
 
       admin.get('/status', async (): Promise<AdminStatus> => ({
-        mode: deps.hub.mode,
-        paused: false,
-        idleTalk: false,
-        soundEnabled: true,
-        shopCart: false,
+        mode: deps.liveControl.mode,
+        paused: deps.liveControl.isPaused,
+        idleTalk: deps.liveControl.idleTalk,
+        soundEnabled: deps.liveControl.soundEnabled,
+        shopCart: deps.liveControl.shopCart,
         budget: deps.budget.status(),
         source: { name: deps.source.name, connected: deps.source.isConnected() },
-        onAir: true,
+        onAir: deps.director.isOnAir,
         pendingMessages: deps.scheduler.size,
       }));
 
@@ -109,23 +123,52 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         return { ok: true };
       });
 
-      admin.post('/say', async (req, reply) => {
-        const body = SaySchema.safeParse(req.body);
-        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
-        deps.liveLog.record('admin', { action: 'say', text: body.data.text });
-        deps.onSay(body.data.text);
+      admin.post('/board/clear', async () => {
+        deps.liveLog.record('admin', { action: 'board_clear' });
+        deps.director.runOp({ op: 'clear_board' }, 'admin', '管理员');
         return { ok: true };
       });
 
-      admin.post('/board/clear', async () => {
-        deps.liveLog.record('admin', { action: 'board_clear' });
-        deps.onClearBoard();
+      admin.post('/op', async (req, reply) => {
+        const body = OpSchema.safeParse(req.body);
+        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+        deps.liveLog.record('admin', { action: 'op', ...body.data });
+        deps.director.runOp(body.data, 'admin', '管理员');
         return { ok: true };
       });
 
       admin.get('/logs', async (req): Promise<LogsResponse> => {
         const since = Number((req.query as { since?: string }).since ?? 0) || 0;
         return { entries: deps.liveLog.recent(since, 500), lastSeq: deps.liveLog.lastSeq };
+      });
+
+      admin.post('/say', async (req, reply) => {
+        const body = SaySchema.safeParse(req.body);
+        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+        deps.liveLog.record('admin', { action: 'say', text: body.data.text });
+        deps.director.enqueueLine(body.data.text);
+        return { ok: true };
+      });
+
+      admin.post('/pause', async () => {
+        deps.liveLog.record('admin', { action: 'pause' });
+        deps.liveControl.setPaused(true);
+        return { ok: true };
+      });
+
+      admin.post('/resume', async () => {
+        deps.liveLog.record('admin', { action: 'resume' });
+        deps.liveControl.setPaused(false);
+        return { ok: true };
+      });
+
+      admin.post('/settings', async (req, reply) => {
+        const body = SettingsSchema.safeParse(req.body);
+        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+        deps.liveControl.setSettings(body.data);
+        deps.liveLog.record('admin', { action: 'settings', ...body.data });
+        const { idleTalk, soundEnabled, shopCart } = deps.liveControl;
+        return { ok: true, idleTalk, soundEnabled, shopCart };
       });
     },
     { prefix: '/api/admin' },

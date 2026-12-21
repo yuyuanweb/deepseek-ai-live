@@ -63,6 +63,12 @@ const EnvSchema = z
 
     BUDGET_DAILY_CNY: z.coerce.number().positive().default(100),
     BUDGET_DEGRADE_RATIO: z.coerce.number().gt(0).lt(1).default(0.8),
+    IDLE_TALK: z.enum(['true', 'false', '1', '0']).default('true'),
+    STANDBY_AFTER_SEC: z.coerce.number().min(5).max(600).default(45),
+    STANDBY_GAP_SEC: z.coerce.number().min(1).max(120).default(5),
+    STANDBY_FRESH_PRESENCE_SEC: z.coerce.number().min(0).max(3600).default(300),
+    STANDBY_FRESH_GAP_SEC: z.coerce.number().min(0).max(3600).default(180),
+    SCENE_ROTATE_MIN: z.coerce.number().min(1).max(240).default(10),
 
     ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
     ALERT_WEBHOOK_URL: optionalString,
@@ -197,6 +203,17 @@ function buildConfig() {
       logLlmIo: env.LOG_LLM_IO === 'true' || env.LOG_LLM_IO === '1',
       retentionDays: env.LOG_RETENTION_DAYS,
       summaryIntervalMs: env.LOG_SUMMARY_INTERVAL_MIN * 60_000,
+    },
+    scene: { rotateMs: env.SCENE_ROTATE_MIN * 60_000 },
+    director: {
+      batchSize: 6,
+      prefetchLeadMs: 4_500,
+      standbyInitialDelayMs: 4_000,
+      standbyAfterMs: env.STANDBY_AFTER_SEC * 1_000,
+      standbyGapMs: env.STANDBY_GAP_SEC * 1_000,
+      freshLessonPresenceMs: env.STANDBY_FRESH_PRESENCE_SEC * 1_000,
+      freshLessonGapMs: env.STANDBY_FRESH_GAP_SEC * 1_000,
+      idleTalk: env.IDLE_TALK === 'true' || env.IDLE_TALK === '1',
     },
   };
 }
