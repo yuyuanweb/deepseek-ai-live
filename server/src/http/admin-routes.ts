@@ -2,6 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
 import type { AdminStatus, LogsResponse } from '@bcdh/shared';
+import type { BudgetGuard } from '../budget/budget-guard';
 import type { LiveLog } from '../core/live-log';
 import { SlidingWindowLimiter } from '../core/rate-limiter';
 import type { MockSource } from '../danmaku/sources/mock-source';
@@ -12,6 +13,7 @@ export interface AdminDeps {
   adminToken: string;
   source: DanmakuSource;
   mockSource: MockSource;
+  budget: BudgetGuard;
   hub: StageHub;
   liveLog: LiveLog;
   onSay: (text: string) => void;
@@ -77,7 +79,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         idleTalk: false,
         soundEnabled: true,
         shopCart: false,
-        budget: { date: new Date().toISOString().slice(0, 10), spentCny: 0, limitCny: 100, level: 'normal', breakdown: {} },
+        budget: deps.budget.status(),
         source: { name: deps.source.name, connected: deps.source.isConnected() },
         onAir: true,
         pendingMessages: 0,
