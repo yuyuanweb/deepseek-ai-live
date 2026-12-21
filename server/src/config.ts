@@ -16,38 +16,69 @@ const thinkingMode = z.enum(['enabled', 'disabled', 'omit']);
 const thinking = thinkingMode.default('omit');
 const reasoningEffort = z.enum(['low', 'high', 'max', 'omit']).default('omit');
 
-const EnvSchema = z.object({
-  HOST: z.string().default('127.0.0.1'),
-  PORT: z.coerce.number().int().default(8787),
-  ADMIN_TOKEN: z.string().min(16, 'ADMIN_TOKEN 至少 16 位'),
-  DATA_DIR: z.string().default('data'),
-  AI_NAME: z.string().default('大肥鱼'),
-  DANMAKU_SOURCE: z.enum(['mock']).default('mock'),
+const EnvSchema = z
+  .object({
+    HOST: z.string().default('127.0.0.1'),
+    PORT: z.coerce.number().int().default(8787),
+    ADMIN_TOKEN: z.string().min(16, 'ADMIN_TOKEN 至少 16 位'),
+    DATA_DIR: z.string().default('data'),
+    AI_NAME: z.string().default('大肥鱼'),
+    DANMAKU_SOURCE: z.enum(['mock']).default('mock'),
 
-  LLM_CHAT_BASE_URL: z.string().url().default('https://api.deepseek.com'),
-  LLM_CHAT_API_KEY: z.string().min(1, 'LLM_CHAT_API_KEY 未配置'),
-  LLM_CHAT_MODEL: z.string().default('deepseek-chat'),
-  LLM_CHAT_THINKING: thinkingMode.default('omit'),
-  LLM_CHAT_REASONING_EFFORT: reasoningEffort,
-  LLM_BILLING: z.enum(['usage', 'subscription']).default('usage'),
-  AI_MODEL_LABEL: optionalString,
+    LLM_CHAT_BASE_URL: z.string().url().default('https://api.deepseek.com'),
+    LLM_CHAT_API_KEY: z.string().min(1, 'LLM_CHAT_API_KEY 未配置'),
+    LLM_CHAT_MODEL: z.string().default('deepseek-chat'),
+    LLM_CHAT_THINKING: thinkingMode.default('omit'),
+    LLM_CHAT_REASONING_EFFORT: reasoningEffort,
+    LLM_BILLING: z.enum(['usage', 'subscription']).default('usage'),
+    AI_MODEL_LABEL: optionalString,
 
-  LLM_FALLBACK_BASE_URL: optionalString,
-  LLM_FALLBACK_API_KEY: optionalString,
-  LLM_FALLBACK_MODEL: optionalString,
-  LLM_FALLBACK_THINKING: thinking,
-  LLM_FALLBACK_REASONING_EFFORT: reasoningEffort,
+    LLM_FALLBACK_BASE_URL: optionalString,
+    LLM_FALLBACK_API_KEY: optionalString,
+    LLM_FALLBACK_MODEL: optionalString,
+    LLM_FALLBACK_THINKING: thinking,
+    LLM_FALLBACK_REASONING_EFFORT: reasoningEffort,
 
-  BUDGET_DAILY_CNY: z.coerce.number().positive().default(100),
-  BUDGET_DEGRADE_RATIO: z.coerce.number().gt(0).lt(1).default(0.8),
+    TTS_PROVIDER: z.enum(['deepseek', 'doubao', 'minimax', 'none']).default('deepseek'),
+    DEEPSEEK_TTS_BASE_URL: z.string().url().default('https://api.deepseek.com'),
+    DEEPSEEK_TTS_API_KEY: optionalString,
+    DEEPSEEK_TTS_VOICE: z.enum(['stella', 'tide']).default('stella'),
+    DEEPSEEK_TTS_DISCOUNT: z.coerce.number().gt(0).lte(1).default(1),
+    DOUBAO_TTS_API_KEY: optionalString,
+    DOUBAO_TTS_APP_ID: optionalString,
+    DOUBAO_TTS_ACCESS_TOKEN: optionalString,
+    DOUBAO_TTS_RESOURCE_ID: optionalString.transform((v) => v ?? 'seed-tts-2.0'),
+    DOUBAO_TTS_SPEAKER: optionalString.transform((v) => v ?? 'saturn_zh_female_keainvsheng_tob'),
+    DOUBAO_TTS_SPEECH_RATE: z.coerce.number().min(-50).max(100).default(10),
+    DOUBAO_TTS_PRICE_PER_10K: z.coerce.number().positive().default(3),
+    MINIMAX_BASE_URL: z.string().url().default('https://api.minimax.cn'),
+    MINIMAX_API_KEY: optionalString,
+    MINIMAX_MODEL: z.string().default('speech-2.8-turbo'),
+    MINIMAX_VOICE_ID: z.string().default('female-shaonv'),
+    TTS_CACHE_MAX_MB: z.coerce.number().min(0).max(2048).default(200),
 
-  ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
-  ALERT_WEBHOOK_URL: optionalString,
+    BUDGET_DAILY_CNY: z.coerce.number().positive().default(100),
+    BUDGET_DEGRADE_RATIO: z.coerce.number().gt(0).lt(1).default(0.8),
 
-  LOG_LLM_IO: z.enum(['true', 'false', '1', '0']).default('true'),
-  LOG_RETENTION_DAYS: z.coerce.number().int().min(0).max(365).default(14),
-  LOG_SUMMARY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
-});
+    ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
+    ALERT_WEBHOOK_URL: optionalString,
+
+    LOG_LLM_IO: z.enum(['true', 'false', '1', '0']).default('true'),
+    LOG_RETENTION_DAYS: z.coerce.number().int().min(0).max(365).default(14),
+    LOG_SUMMARY_INTERVAL_MIN: z.coerce.number().int().min(1).max(120).default(15),
+  })
+  .superRefine((env, ctx) => {
+    if (env.TTS_PROVIDER === 'doubao' && !env.DOUBAO_TTS_API_KEY && !(env.DOUBAO_TTS_APP_ID && env.DOUBAO_TTS_ACCESS_TOKEN)) {
+      ctx.addIssue({
+        code: 'custom',
+        path: ['DOUBAO_TTS_API_KEY'],
+        message: 'TTS_PROVIDER=doubao 时必须配置 DOUBAO_TTS_API_KEY，或同时配置 DOUBAO_TTS_APP_ID 和 DOUBAO_TTS_ACCESS_TOKEN',
+      });
+    }
+    if (env.TTS_PROVIDER === 'minimax' && !env.MINIMAX_API_KEY) {
+      ctx.addIssue({ code: 'custom', path: ['MINIMAX_API_KEY'], message: 'TTS_PROVIDER=minimax 时必须配置 MINIMAX_API_KEY' });
+    }
+  });
 
 export type ThinkingMode = z.infer<typeof thinkingMode>;
 export type ReasoningEffort = z.infer<typeof reasoningEffort>;
@@ -67,6 +98,42 @@ function parseEnv() {
     throw new Error(`环境变量配置有误（参考 .env.example）：\n${lines.join('\n')}`);
   }
   return result.data;
+}
+
+type Env = ReturnType<typeof parseEnv>;
+
+function buildTtsConfig(env: Env) {
+  switch (env.TTS_PROVIDER) {
+    case 'deepseek':
+      return {
+        provider: 'deepseek' as const,
+        baseURL: env.DEEPSEEK_TTS_BASE_URL,
+        apiKey: env.DEEPSEEK_TTS_API_KEY ?? env.LLM_CHAT_API_KEY,
+        voiceId: env.DEEPSEEK_TTS_VOICE,
+        discount: env.DEEPSEEK_TTS_DISCOUNT,
+      };
+    case 'doubao':
+      return {
+        provider: 'doubao' as const,
+        auth: env.DOUBAO_TTS_API_KEY
+          ? { kind: 'apiKey' as const, apiKey: env.DOUBAO_TTS_API_KEY }
+          : { kind: 'appToken' as const, appId: env.DOUBAO_TTS_APP_ID!, accessToken: env.DOUBAO_TTS_ACCESS_TOKEN! },
+        resourceId: env.DOUBAO_TTS_RESOURCE_ID,
+        speaker: env.DOUBAO_TTS_SPEAKER,
+        speechRate: env.DOUBAO_TTS_SPEECH_RATE,
+        pricePer10kChars: env.DOUBAO_TTS_PRICE_PER_10K,
+      };
+    case 'minimax':
+      return {
+        provider: 'minimax' as const,
+        baseURL: env.MINIMAX_BASE_URL,
+        apiKey: env.MINIMAX_API_KEY!,
+        model: env.MINIMAX_MODEL,
+        voiceId: env.MINIMAX_VOICE_ID,
+      };
+    default:
+      return { provider: 'none' as const };
+  }
 }
 
 function buildConfig() {
@@ -101,6 +168,8 @@ function buildConfig() {
     modelLabel: env.AI_MODEL_LABEL ?? chat.model,
     danmaku: { source: 'mock' as const },
     llm: { chat, fallback, billing: env.LLM_BILLING },
+    tts: buildTtsConfig(env),
+    ttsCacheMaxBytes: env.TTS_CACHE_MAX_MB * 1024 * 1024,
     budget: { dailyLimitCny: env.BUDGET_DAILY_CNY, degradeRatio: env.BUDGET_DEGRADE_RATIO },
     alert: env.ALERT_WEBHOOK_URL ? { kind: env.ALERT_WEBHOOK_KIND, url: env.ALERT_WEBHOOK_URL } : null,
     logging: {
@@ -112,4 +181,5 @@ function buildConfig() {
 }
 
 export type AppConfig = ReturnType<typeof buildConfig>;
+export type TtsConfig = AppConfig['tts'];
 export const config: AppConfig = buildConfig();

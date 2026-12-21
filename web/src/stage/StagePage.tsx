@@ -1,5 +1,5 @@
-import { useCallback, useState } from 'react';
-import { estimateSpeechMs, type SpeechView } from '@bcdh/shared';
+import { useCallback, useEffect, useRef } from 'react';
+import type { StageClientTelemetry } from '@bcdh/shared';
 import { BottomBar } from './live/BottomBar';
 import { Chalkboard } from './live/Chalkboard';
 import { ChatFeed } from './live/ChatFeed';
@@ -8,25 +8,34 @@ import { Safe } from './live/Safe';
 import { SceneBackdrop } from './live/SceneBackdrop';
 import { SpeechBubble } from './live/SpeechBubble';
 import { StageFrame } from './StageFrame';
-import { useStageConnection, type SpeechCue } from './state/useStageConnection';
+import { useSpeechPlayer } from './state/useSpeechPlayer';
+import { useStageConnection } from './state/useStageConnection';
 import './live/live.css';
 
 const EMPTY_SET = new Set<string>();
 
 export function StagePage() {
-  const [cue, setCue] = useState<SpeechCue | null>(null);
-  const onSpeech = useCallback((speech: SpeechView) => {
-    setCue({ speech, durationMs: speech.durationMs || estimateSpeechMs(speech.text), startedAt: Date.now() });
-  }, []);
-  const onSpeechInterrupt = useCallback(() => setCue(null), []);
+  const sendTelemetryRef = useRef<(msg: StageClientTelemetry) => void>(() => undefined);
+  const handleTelemetry = useCallback((msg: StageClientTelemetry) => sendTelemetryRef.current(msg), []);
   const noop = useCallback(() => undefined, []);
 
-  const { state, connected } = useStageConnection({
-    onSpeech,
-    onSpeechInterrupt,
-    onSoundDisabled: noop,
+  const { cue, play, stop, silence, unlock } = useSpeechPlayer(handleTelemetry);
+  const { state, connected, sendTelemetry } = useStageConnection({
+    onSpeech: play,
+    onSpeechInterrupt: stop,
+    onSoundDisabled: silence,
     onReaction: noop,
   });
+  sendTelemetryRef.current = sendTelemetry;
+
+  useEffect(() => {
+    window.addEventListener('click', unlock);
+    window.addEventListener('keydown', unlock);
+    return () => {
+      window.removeEventListener('click', unlock);
+      window.removeEventListener('keydown', unlock);
+    };
+  }, [unlock]);
 
   return (
     <StageFrame>

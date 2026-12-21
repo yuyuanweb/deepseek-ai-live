@@ -1,7 +1,8 @@
 import { randomUUID } from 'node:crypto';
-import { estimateSpeechMs, isSpeechAction } from '@bcdh/shared';
+import { isSpeechAction, type SpeechAction } from '@bcdh/shared';
 import { buildBatchPrompt, buildChatSystemPrompt, parseReplyDetailed } from './agent/persona';
-import { ReplyStreamParser } from './agent/reply-stream';
+import { ReplyStreamParser, splitSentences } from './agent/reply-stream';
+import { SpeechPipeline, type SpeechOutputModerator } from './agent/speech-pipeline';
 import { Alerter } from './budget/alerter';
 import { BudgetGuard } from './budget/budget-guard';
 import { UsageStore } from './budget/usage-store';
@@ -14,6 +15,13 @@ import { isCatalogId, productLinkOf, showcaseResources } from './knowledge/catal
 import { LlmGateway } from './llm/llm-gateway';
 import { LlmHealthMonitor } from './llm/llm-health';
 import { StageHub } from './stage/stage-hub';
+import { createSpeechSynthesizer } from './tts/speech-synthesizer';
+import { TtsDiskCache } from './tts/tts-cache';
+import { TtsHealthMonitor } from './tts/tts-health';
+
+const passThroughModerator: SpeechOutputModerator = {
+  checkSpeechOutput: () => ({ ok: true }),
+};
 
 async function main(): Promise<void> {
   const liveLog = new LiveLog(config.dataDir, {
@@ -36,23 +44,38 @@ async function main(): Promise<void> {
     hub.setStats({ modelLabel, tokensToday: stats.tokensToday });
   });
 
-  const systemPrompt = buildChatSystemPrompt(config.aiName, config.modelLabel);
+  const ttsCache = new TtsDiskCache(config.dataDir, config.ttsCacheMaxBytes, logger);
+  const ttsHealth = new TtsHealthMonitor(alerter);
+  const tts = createSpeechSynthesizer(config.tts, budget, logger, ttsCache, (error) => ttsHealth.onResult(error));
 
-  const speakSegment = (text: string, replyTo: string[], utteranceId: string, seq: number, action = 'talk') => {
-    hub.speak(
+  const systemPrompt = buildChatSystemPrompt(config.aiName, config.modelLabel);
+  let speechEndsAt = 0;
+  const clock = {
+    get speechEndsAt() {
+      return speechEndsAt;
+    },
+    set speechEndsAt(at: number) {
+      speechEndsAt = at;
+    },
+  };
+
+  const sayLine = async (text: string, replyTo: string[] = [], action: SpeechAction = 'talk') => {
+    const pipeline = new SpeechPipeline(
+      { hub, tts, moderator: passThroughModerator, liveLog, clock },
       {
-        id: randomUUID(),
-        utteranceId,
-        seq,
-        text,
+        turnId: randomUUID().slice(0, 8),
+        source: 'admin',
         replyTo,
-        action: isSpeechAction(action) ? action : 'talk',
-        resources: [],
-        at: Date.now(),
-        durationMs: estimateSpeechMs(text),
+        action: () => action,
+        ttsPriority: true,
+        soundEnabled: true,
+        onFirstDispatch: () => hub.setAvatarStatus('talking'),
       },
-      null,
     );
+    for (const seg of splitSentences(text, { softBreaks: false })) pipeline.push(seg);
+    pipeline.end();
+    await pipeline.done;
+    hub.setAvatarStatus('idle');
   };
 
   let busy = false;
@@ -70,15 +93,28 @@ async function main(): Promise<void> {
     busy = true;
     hub.setFocus([event.id]);
     hub.setAvatarStatus('thinking');
+
+    const turnId = randomUUID().slice(0, 8);
+    const parser = new ReplyStreamParser();
+    let finalAction: SpeechAction | null = null;
+    const pipeline = new SpeechPipeline(
+      { hub, tts, moderator: passThroughModerator, liveLog, clock },
+      {
+        turnId,
+        source: 'viewer_batch',
+        replyTo: [event.user.name],
+        action: () => finalAction ?? (isSpeechAction(parser.action) ? parser.action : 'talk'),
+        ttsPriority: true,
+        soundEnabled: true,
+        onFirstDispatch: () => hub.setAvatarStatus('talking'),
+      },
+    );
+
     try {
       const userPrompt = buildBatchPrompt(
         [{ source: 'viewer', userName: event.user.name, kind: event.kind, text: event.text, valueCny: event.valueCny }],
         '现在是白天，你在书桌前直播',
       );
-      const parser = new ReplyStreamParser();
-      const utteranceId = randomUUID();
-      let seq = 0;
-
       const { text, meta } = await llm.streamWithMeta(
         'chat',
         {
@@ -91,20 +127,15 @@ async function main(): Promise<void> {
           json: true,
           firstTokenTimeoutMs: 8_000,
         },
-        {
-          onDelta: (_delta, full) => {
-            for (const seg of parser.feed(full)) {
-              hub.setAvatarStatus('talking');
-              speakSegment(seg, [event.user.name], utteranceId, seq++, parser.action ?? 'talk');
-            }
-          },
-        },
+        { onDelta: (_delta, full) => parser.feed(full).forEach((seg) => pipeline.push(seg)) },
       );
 
       const { plan } = parseReplyDetailed(text);
-      for (const seg of parser.finish(plan.speech)) {
-        speakSegment(seg, [event.user.name], utteranceId, seq++, plan.action);
-      }
+      finalAction = plan.action;
+      for (const seg of parser.finish(plan.speech)) pipeline.push(seg);
+      pipeline.end();
+
+      await pipeline.firstDispatched;
       if (plan.board) {
         const recommend = plan.resources.find(isCatalogId);
         hub.setBoard({
@@ -117,10 +148,13 @@ async function main(): Promise<void> {
           at: Date.now(),
         });
       }
-      logger.info({ model: meta.model, firstTokenMs: meta.firstTokenMs, cacheHitRate: meta.cacheHitRate, costCny: meta.costCny }, 'DeepSeek 回复完成');
+      await pipeline.done;
+      logger.info({ model: meta.model, firstTokenMs: meta.firstTokenMs, costCny: meta.costCny }, 'DeepSeek + TTS 播报完成');
     } catch (err) {
       logger.error({ err }, '调用大模型失败');
-      speakSegment('呜，我的大脑暂时连不上了，检查一下 .env 里的 LLM_CHAT_API_KEY 吧～', [event.user.name], randomUUID(), 0, 'shy');
+      if (!parser.hasEmitted) pipeline.push('呜，我的大脑暂时连不上了，检查一下 API Key 吧～');
+      pipeline.end();
+      await pipeline.done;
     } finally {
       hub.setAvatarStatus('idle');
       busy = false;
@@ -138,15 +172,15 @@ async function main(): Promise<void> {
       budget,
       hub,
       liveLog,
-      onSay: (text) => speakSegment(text, [], randomUUID(), 0),
+      onSay: (text) => void sayLine(text),
       onClearBoard: () => hub.setBoard(null),
     },
   });
 
   await app.listen({ host: config.server.host, port: config.server.port });
   logger.info(
-    { sessionId: liveLog.sessionId, model: config.llm.chat.model },
-    `${config.aiName}直播间已启动（DeepSeek 文本流式模式）：画面 ${config.devWebUrl ?? `http://${config.server.host}:${config.server.port}`}/`,
+    { sessionId: liveLog.sessionId, model: config.llm.chat.model, tts: config.tts.provider },
+    `${config.aiName}直播间已启动（DeepSeek + TTS 语音播报模式）：画面 ${config.devWebUrl ?? `http://${config.server.host}:${config.server.port}`}/`,
   );
 
   const shutdown = async (signal: string) => {
