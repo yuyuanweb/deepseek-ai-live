@@ -1,4 +1,11 @@
-import type { AdminStatus, InjectDanmakuBody, LogsResponse, SayBody } from '@bcdh/shared';
+import type { AdminStatus, AnalyticsResponse, ChangelogResponse, InjectDanmakuBody, LogsResponse, ObsStreamBody, ObsStreamStatus, ReportItem, SayBody, SettingsBody, SidePanel } from '@bcdh/shared';
+
+export type StageOpBody =
+  | { op: 'clear_board' }
+  | { op: 'scene'; value: string }
+  | { op: 'panel'; value: SidePanel }
+  | { op: 'recommend'; value: string }
+  | { op: 'code'; value: string };
 
 const TOKEN_KEY = 'bcdh-admin-token';
 
@@ -28,6 +35,16 @@ export const adminApi = {
   status: () => request<AdminStatus>('/status'),
   injectDanmaku: (body: InjectDanmakuBody) => request('/danmaku', { method: 'POST', body }),
   say: (body: SayBody) => request('/say', { method: 'POST', body }),
+  pause: () => request('/pause', { method: 'POST' }),
+  resume: () => request('/resume', { method: 'POST' }),
+  setSettings: (body: SettingsBody) => request('/settings', { method: 'POST', body }),
   clearBoard: () => request('/board/clear', { method: 'POST' }),
+  op: (body: StageOpBody) => request('/op', { method: 'POST', body }),
   logs: (since: number) => request<LogsResponse>(`/logs?since=${since}`),
+  reports: () => request<{ reports: ReportItem[] }>('/reports'),
+  runReport: () => request<{ report: ReportItem }>('/reports/run', { method: 'POST' }),
+  analytics: (days: number) => request<AnalyticsResponse>(`/analytics?days=${days}`),
+  changelog: () => request<ChangelogResponse>('/changelog'),
+  obs: () => request<ObsStreamStatus>('/obs'),
+  obsStream: (body: ObsStreamBody) => request<ObsStreamStatus>('/obs/stream', { method: 'POST', body }),
 };

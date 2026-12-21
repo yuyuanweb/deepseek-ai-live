@@ -1,7 +1,19 @@
-import { useCallback, useEffect, useState, type FormEvent } from 'react';
-import type { AdminStatus, ViewerEventKind } from '@bcdh/shared';
-import { adminApi, tokenStore, UnauthorizedError } from './admin-api';
+import { useCallback, useState, type FormEvent } from 'react';
+import type { AdminStatus, StageMode, ViewerEventKind } from '@bcdh/shared';
+import { adminApi, tokenStore } from './admin-api';
+import { AnalyticsPanel } from './AnalyticsPanel';
+import { ChangelogPanel, LogPanel, ReportPanel } from './LogPanel';
+import { useAdminStatus } from './useAdminStatus';
 import './admin.css';
+
+const TABS = ['control', 'logs', 'analytics', 'reports', 'changelog'] as const;
+type Tab = (typeof TABS)[number];
+const tabFromHash = (): Tab | null => {
+  const hash = window.location.hash.slice(1);
+  return (TABS as readonly string[]).includes(hash) ? (hash as Tab) : null;
+};
+
+const MODE_LABEL: Record<StageMode, string> = { live: '直播中', degraded: '省电模式', resting: '休息中' };
 
 function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
   const [token, setToken] = useState('');
@@ -20,36 +32,183 @@ function LoginForm({ onLogin }: { onLogin: (token: string) => void }) {
   );
 }
 
-export function AdminPage() {
-  const [authed, setAuthed] = useState(() => Boolean(tokenStore.get()));
-  const [status, setStatus] = useState<AdminStatus | null>(null);
-  const [error, setError] = useState<string | null>(null);
+function StatusPanel({ status }: { status: AdminStatus }) {
+  const { budget } = status;
+  const ratio = Math.min(budget.spentCny / budget.limitCny, 1);
+  return (
+    <section className="admin-card">
+      <h2>运行状态</h2>
+      <dl className="admin-stats">
+        <dt>模式</dt>
+        <dd>
+          {MODE_LABEL[status.mode]}
+          {status.paused && '（已手动暂停）'}
+        </dd>
+        <dt>直播间</dt>
+        <dd>{status.onAir ? '直播中' : '未开播'}</dd>
+        <dt>弹幕源</dt>
+        <dd>
+          {status.source.name} · {status.source.connected ? '已连接' : '未连接'}
+        </dd>
+        <dt>待回应消息</dt>
+        <dd>{status.pendingMessages}</dd>
+        <dt>闲聊</dt>
+        <dd>{status.idleTalk ? '开' : '关'}</dd>
+      </dl>
+
+      <h2>今日预算 · {budget.date}</h2>
+      <div className={`admin-budget admin-budget--${budget.level}`}>
+        <i style={{ width: `${ratio * 100}%` }} />
+      </div>
+      <p className="admin-budget__text">
+        已花费 ¥{budget.spentCny.toFixed(2)} / ¥{budget.limitCny}
+      </p>
+      <ul className="admin-breakdown">
+        {Object.entries(budget.breakdown).map(([k, v]) => (
+          <li key={k}>
+            <span>{k}</span>
+            <span>¥{v.toFixed(4)}</span>
+          </li>
+        ))}
+      </ul>
+    </section>
+  );
+}
+
+function ActionPanel({ status, onDone }: { status: AdminStatus; onDone: () => void }) {
   const [userName, setUserName] = useState('测试观众');
   const [text, setText] = useState('');
   const [kind, setKind] = useState<ViewerEventKind>('danmaku');
+  const [valueCny, setValueCny] = useState(0);
   const [line, setLine] = useState('');
   const [message, setMessage] = useState<string | null>(null);
 
+  const run = async (action: () => Promise<unknown>, ok: string) => {
+    try {
+      await action();
+      setMessage(ok);
+      onDone();
+    } catch (err) {
+      setMessage((err as Error).message);
+    }
+  };
+
+  const inject = (e: FormEvent) => {
+    e.preventDefault();
+    void run(() => adminApi.injectDanmaku({ userName, text, kind, valueCny }), '弹幕已注入').then(() => setText(''));
+  };
+
+  const say = (e: FormEvent) => {
+    e.preventDefault();
+    void run(() => adminApi.say({ text: line }), '已加入插话队列').then(() => setLine(''));
+  };
+
+  return (
+    <section className="admin-card">
+      <h2>直播控制</h2>
+      <div className="admin-row">
+        {status.paused ? (
+          <button onClick={() => run(adminApi.resume, '已恢复')}>恢复直播</button>
+        ) : (
+          <button className="is-danger" onClick={() => run(adminApi.pause, '已暂停')}>
+            暂停 AI
+          </button>
+        )}
+        <button
+          className={status.idleTalk ? '' : 'is-muted'}
+          onClick={() => run(() => adminApi.setSettings({ idleTalk: !status.idleTalk }), status.idleTalk ? '已关闭闲聊' : '已开启闲聊')}
+        >
+          {status.idleTalk ? '闲聊：开' : '闲聊：关'}
+        </button>
+        <button
+          type="button"
+          aria-pressed={status.soundEnabled}
+          className={status.soundEnabled ? '' : 'is-muted'}
+          onClick={() =>
+            run(() => adminApi.setSettings({ soundEnabled: !status.soundEnabled }), status.soundEnabled ? '已关闭直播声音' : '已开启直播声音')
+          }
+        >
+          直播声音 · {status.soundEnabled ? '开' : '关'}
+        </button>
+        <button
+          type="button"
+          aria-pressed={status.shopCart}
+          className={status.shopCart ? '' : 'is-muted'}
+          onClick={() =>
+            run(() => adminApi.setSettings({ shopCart: !status.shopCart }), status.shopCart ? '已关闭带货口播' : '已开启带货口播')
+          }
+        >
+          带货口播 · {status.shopCart ? '开' : '关'}
+        </button>
+      </div>
+      <p className="admin-hint">开启后，无人互动时大肥鱼会自己讲小课堂、穿插口播推荐（大模型不可用时退回固定片单），有真人互动会立刻打断。</p>
+      <p className="admin-hint">关闭声音后字幕照常显示。若浏览器拦截自动播放，请在直播预览页点击一下，再收听。</p>
+
+      <h2>直播间指令</h2>
+      <div className="admin-row">
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'clear_board' }), '黑板已擦干净')}>
+          擦黑板
+        </button>
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'scene', value: 'next' }), '已换背景')}>
+          换个背景
+        </button>
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'scene', value: 'night' }), '已切到夜晚')}>
+          夜晚小屋
+        </button>
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'scene', value: 'day' }), '已切到白天')}>
+          白天
+        </button>
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'panel', value: 'status' }), '右侧切到玩法')}>
+          右侧：玩法
+        </button>
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'panel', value: 'none' }), '已收起右侧附卡')}>
+          右侧：收起
+        </button>
+      </div>
+      <p className="admin-hint">观众在弹幕里说「换个背景」「擦黑板」「我要加群」「帮我写个贪吃蛇」时，AI 会自己执行；临时改动过一会儿会自动复原。</p>
+
+      <h2>注入测试弹幕</h2>
+      <form className="admin-form" onSubmit={inject}>
+        <input value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="昵称" />
+        <select value={kind} onChange={(e) => setKind(e.target.value as ViewerEventKind)}>
+          <option value="danmaku">弹幕</option>
+          <option value="gift">礼物</option>
+          <option value="superchat">醒目留言</option>
+        </select>
+        {kind !== 'danmaku' && (
+          <input type="number" min={0} value={valueCny} onChange={(e) => setValueCny(Number(e.target.value))} placeholder="金额" />
+        )}
+        <input className="admin-form__grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="内容，如：RAG 和微调有什么区别？" />
+        <button type="submit" disabled={!text.trim()}>
+          发送
+        </button>
+      </form>
+
+      <h2>让 AI 说一句</h2>
+      <form className="admin-form" onSubmit={say}>
+        <input className="admin-form__grow" value={line} onChange={(e) => setLine(e.target.value)} placeholder="会经过内容审核后播出" />
+        <button type="submit" disabled={!line.trim()}>
+          插话
+        </button>
+      </form>
+
+      {message && <p className="admin-message">{message}</p>}
+    </section>
+  );
+}
+
+export function AdminPage() {
+  const [authed, setAuthed] = useState(() => Boolean(tokenStore.get()));
   const logout = useCallback(() => {
     tokenStore.clear();
     setAuthed(false);
-    setStatus(null);
   }, []);
-
-  const refresh = useCallback(async () => {
-    if (!authed) return;
-    try {
-      setStatus(await adminApi.status());
-      setError(null);
-    } catch (err) {
-      if (err instanceof UnauthorizedError) logout();
-      else setError((err as Error).message);
-    }
-  }, [authed, logout]);
-
-  useEffect(() => {
-    void refresh();
-  }, [refresh]);
+  const { status, error, refresh } = useAdminStatus(authed, logout);
+  const [tab, setTab] = useState<Tab>(() => tabFromHash() ?? (window.location.pathname.includes('logs') ? 'logs' : 'control'));
+  const switchTab = (next: Tab) => {
+    setTab(next);
+    window.history.replaceState(null, '', `#${next}`);
+  };
 
   if (!authed) {
     return (
@@ -64,75 +223,40 @@ export function AdminPage() {
     );
   }
 
-  const inject = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      await adminApi.injectDanmaku({ userName, text, kind });
-      setMessage('模拟弹幕已注入');
-      setText('');
-    } catch (err) {
-      setMessage((err as Error).message);
-    }
-  };
-
-  const say = async (e: FormEvent) => {
-    e.preventDefault();
-    try {
-      await adminApi.say({ text: line });
-      setMessage('已推送到舞台');
-      setLine('');
-    } catch (err) {
-      setMessage((err as Error).message);
-    }
-  };
-
   return (
     <div className="admin">
       <header className="admin-header">
         <h1>AI 直播间 · 管理后台</h1>
+        <nav className="admin-tabs">
+          <button className={tab === 'control' ? '' : 'is-muted'} onClick={() => switchTab('control')}>
+            控制
+          </button>
+          <button className={tab === 'logs' ? '' : 'is-muted'} onClick={() => switchTab('logs')}>
+            可视化日志
+          </button>
+          <button className={tab === 'analytics' ? '' : 'is-muted'} onClick={() => switchTab('analytics')}>
+            数据分析
+          </button>
+          <button className={tab === 'reports' ? '' : 'is-muted'} onClick={() => switchTab('reports')}>
+            每日复盘
+          </button>
+          <button className={tab === 'changelog' ? '' : 'is-muted'} onClick={() => switchTab('changelog')}>
+            更新日志
+          </button>
+        </nav>
         <button onClick={logout}>退出</button>
       </header>
       {error && <p className="admin-message">{error}</p>}
-      <div className="admin-grid">
-        <section className="admin-card">
-          <h2>运行状态</h2>
-          {status ? (
-            <dl className="admin-stats">
-              <dt>弹幕源</dt>
-              <dd>
-                {status.source.name} · {status.source.connected ? '已连接' : '未连接'}
-              </dd>
-              <dt>模式</dt>
-              <dd>{status.mode}</dd>
-            </dl>
-          ) : (
-            <p className="admin-hint">加载中…</p>
-          )}
-        </section>
-        <section className="admin-card">
-          <h2>注入测试弹幕</h2>
-          <form className="admin-form" onSubmit={(e) => void inject(e)}>
-            <input value={userName} onChange={(e) => setUserName(e.target.value)} placeholder="昵称" />
-            <select value={kind} onChange={(e) => setKind(e.target.value as ViewerEventKind)}>
-              <option value="danmaku">弹幕</option>
-              <option value="gift">礼物</option>
-              <option value="superchat">醒目留言</option>
-            </select>
-            <input className="admin-form__grow" value={text} onChange={(e) => setText(e.target.value)} placeholder="输入弹幕内容，点击发送后在首页观察舞台" />
-            <button type="submit" disabled={!text.trim()}>
-              发送
-            </button>
-          </form>
-          <h2>让 AI 说一句</h2>
-          <form className="admin-form" onSubmit={(e) => void say(e)}>
-            <input className="admin-form__grow" value={line} onChange={(e) => setLine(e.target.value)} placeholder="直接推一条字幕到舞台气泡" />
-            <button type="submit" disabled={!line.trim()}>
-              播报
-            </button>
-          </form>
-          {message && <p className="admin-message">{message}</p>}
-        </section>
-      </div>
+      {tab === 'control' && status && (
+        <div className="admin-grid">
+          <StatusPanel status={status} />
+          <ActionPanel status={status} onDone={refresh} />
+        </div>
+      )}
+      {tab === 'logs' && <LogPanel />}
+      {tab === 'analytics' && <AnalyticsPanel />}
+      {tab === 'reports' && <ReportPanel />}
+      {tab === 'changelog' && <ChangelogPanel />}
     </div>
   );
 }

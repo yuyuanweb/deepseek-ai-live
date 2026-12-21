@@ -1,7 +1,10 @@
 import { timingSafeEqual } from 'node:crypto';
+import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AdminStatus, LogsResponse } from '@bcdh/shared';
+import type { AdminStatus, AnalyticsResponse, ChangelogResponse, LogsResponse } from '@bcdh/shared';
+import type { AnalyticsStore } from '../analytics/day-analytics';
+import type { DailyReview } from '../agent/daily-review';
 import type { Director } from '../agent/director';
 import type { LiveControl } from '../agent/live-control';
 import type { MessageScheduler } from '../agent/message-scheduler';
@@ -22,6 +25,9 @@ export interface AdminDeps {
   scheduler: MessageScheduler;
   hub: StageHub;
   liveLog: LiveLog;
+  review: DailyReview;
+  analytics: AnalyticsStore;
+  changelogFile: string;
 }
 
 const OpSchema = z.discriminatedUnion('op', [
@@ -140,6 +146,22 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
       admin.get('/logs', async (req): Promise<LogsResponse> => {
         const since = Number((req.query as { since?: string }).since ?? 0) || 0;
         return { entries: deps.liveLog.recent(since, 500), lastSeq: deps.liveLog.lastSeq };
+      });
+
+      admin.get('/reports', async () => ({ reports: await deps.review.list() }));
+
+      admin.get('/analytics', async (req): Promise<AnalyticsResponse> => {
+        const days = Math.min(Math.max(Number((req.query as { days?: string }).days ?? 14) || 14, 1), 90);
+        return { days: await deps.analytics.range(days) };
+      });
+
+      admin.get('/changelog', async (): Promise<ChangelogResponse> => ({
+        content: await readFile(deps.changelogFile, 'utf8').catch(() => ''),
+      }));
+
+      admin.post('/reports/run', async () => {
+        deps.liveLog.record('admin', { action: 'daily_review' });
+        return { report: await deps.review.run('admin') };
       });
 
       admin.post('/say', async (req, reply) => {

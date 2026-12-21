@@ -70,6 +70,8 @@ const EnvSchema = z
     STANDBY_FRESH_GAP_SEC: z.coerce.number().min(0).max(3600).default(180),
     SCENE_ROTATE_MIN: z.coerce.number().min(1).max(240).default(10),
     CODE_MODE: z.enum(['true', 'false', '1', '0']).default('true'),
+    DAILY_REVIEW_AT: z.string().regex(/^\d{2}:\d{2}$/).default('23:30'),
+    HANG_WATCHDOG_SEC: z.coerce.number().min(0).max(600).optional(),
 
     ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
     ALERT_WEBHOOK_URL: optionalString,
@@ -207,6 +209,8 @@ function buildConfig() {
     },
     scene: { rotateMs: env.SCENE_ROTATE_MIN * 60_000 },
     codeMode: env.CODE_MODE === 'true' || env.CODE_MODE === '1',
+    dailyReviewAt: env.DAILY_REVIEW_AT,
+    hangWatchdogMs: (env.HANG_WATCHDOG_SEC ?? (process.env.NODE_ENV === 'production' ? 30 : 0)) * 1_000,
     director: {
       batchSize: 6,
       prefetchLeadMs: 4_500,

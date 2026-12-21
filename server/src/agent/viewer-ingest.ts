@@ -1,4 +1,5 @@
 import type { LiveLog } from '../core/live-log';
+import { markActivity } from '../core/hang-watchdog';
 import { SlidingWindowLimiter } from '../core/rate-limiter';
 import type { ViewerActivity, ViewerEvent } from '../danmaku/types';
 import { ANONYMOUS_NAME, sanitizeForPrompt, type Moderator } from '../moderation/moderator';
@@ -92,6 +93,7 @@ export class ViewerIngest {
 
   readonly handle = (event: ViewerEvent): void => {
     const { moderator, memory, scheduler, avatar, hub, liveLog, onViewerEvent } = this.deps;
+    markActivity(`收到${event.kind} ${event.user.name}：${event.text}`);
     const now = Date.now();
 
     // 1. 普通弹幕前置防刷（只读检查）：单用户冷却 + 全局重复内容去重（礼物/醒目留言豁免）
