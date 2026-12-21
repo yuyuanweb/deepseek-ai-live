@@ -1,0 +1,15 @@
+{
+  "name": "deepseek-ai-live",
+  "private": true,
+  "type": "module",
+  "scripts": {
+    "dev": "pnpm -r --parallel --filter @bcdh/server --filter @bcdh/web dev",
+    "build": "pnpm --filter @bcdh/web build",
+    "start": "pnpm --filter @bcdh/server start",
+    "typecheck": "pnpm -r typecheck"
+  },
+  "devDependencies": {
+    "sharp": "^0.35.5",
+    "typescript": "^7.0.2"
+  }
+}

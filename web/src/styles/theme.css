@@ -1,0 +1,50 @@
+:root {
+  --ink: #1d2550;
+  --ink-soft: #4f5a8a;
+  --paper: #eaf6ff;
+  --paper-deep: #d3ebff;
+  --card: #fbfdff;
+  --fish: #3f7cf0;
+  --fish-deep: #2450b8;
+  --ocean: #0f3b8a;
+  --coral: #ff7a6b;
+  --lemon: #ffd84d;
+  --mint: #4fd1a5;
+  --chalk: #f4f7f2;
+  --board: #23423a;
+
+  --line: 3px solid var(--ink);
+  --shadow: 6px 6px 0 var(--ink);
+  --shadow-sm: 3px 3px 0 var(--ink);
+  --radius: 20px;
+
+  --font-display: 'ZCOOL KuaiLe', 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-body: 'PingFang SC', 'Hiragino Sans GB', 'Microsoft YaHei', sans-serif;
+  --font-code: 'JetBrains Mono', ui-monospace, monospace;
+}
+
+* {
+  box-sizing: border-box;
+}
+
+html,
+body,
+#root {
+  margin: 0;
+  height: 100%;
+}
+
+body {
+  font-family: var(--font-body);
+  color: var(--ink);
+  background: var(--paper);
+  -webkit-font-smoothing: antialiased;
+}
+
+button,
+input,
+select,
+textarea {
+  font: inherit;
+  color: inherit;
+}

@@ -1,0 +1,601 @@
+/* =========================================================
+   直播画面：实拍背景 + 墙上小黑板 + 大肥鱼 + 少量半透明信息
+   目标是像一个真人在自己小屋里开播，而不是一个网页
+   ========================================================= */
+
+.stage-viewport {
+  position: fixed;
+  inset: 0;
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  overflow: hidden;
+  background: #000;
+}
+
+.stage {
+  position: relative;
+  flex: none;
+  overflow: hidden;
+  transform-origin: center;
+  background: #1a1a1a;
+  font-family: var(--font-body);
+  color: #fff;
+}
+
+/* ---------- 背景 ---------- */
+.backdrop {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+}
+
+.backdrop__layer {
+  position: absolute;
+  inset: -2%;
+  background-size: cover;
+  background-position: center;
+  opacity: 0;
+  transition: opacity 2.4s ease;
+  animation: backdrop-drift 60s ease-in-out infinite alternate;
+}
+.backdrop__layer.is-front {
+  opacity: 1;
+}
+/* 图片缺失时的兜底底色 */
+.backdrop__layer--morning:not([style]),
+.backdrop__layer--day:not([style]) { background: linear-gradient(160deg, #f6e7cf, #d9c3a3 60%, #b89a77); }
+.backdrop__layer--evening:not([style]) { background: linear-gradient(160deg, #f2b27a, #8c5a6e 60%, #3a2c4a); }
+.backdrop__layer--night:not([style]) { background: linear-gradient(160deg, #2b2f4a, #1b1d30 60%, #0d0e18); }
+
+/* 极慢的推拉，像手持摄像头的微小呼吸感 */
+@keyframes backdrop-drift {
+  from { transform: scale(1) translate(0, 0); }
+  to { transform: scale(1.035) translate(-0.6%, -0.4%); }
+}
+
+.backdrop__tint {
+  position: absolute;
+  inset: 0;
+  pointer-events: none;
+  /* 压暗边缘，让人物和黑板更突出 */
+  background: radial-gradient(ellipse 75% 70% at 55% 50%, transparent 55%, rgba(0, 0, 0, 0.38));
+}
+.backdrop__tint--night {
+  background:
+    radial-gradient(ellipse 75% 70% at 55% 50%, transparent 45%, rgba(4, 6, 20, 0.55)),
+    linear-gradient(rgba(20, 24, 60, 0.18), rgba(20, 24, 60, 0.18));
+}
+.backdrop__tint--evening {
+  background:
+    radial-gradient(ellipse 75% 70% at 55% 50%, transparent 50%, rgba(20, 8, 0, 0.45)),
+    linear-gradient(rgba(255, 140, 60, 0.06), rgba(255, 140, 60, 0.06));
+}
+
+.live {
+  --right-panel-inset: 34px;
+  --right-panel-width: 360px;
+  position: absolute;
+  inset: 0;
+  z-index: 1;
+}
+
+.live__loading {
+  position: absolute;
+  inset: 0;
+  z-index: 2;
+  display: grid;
+  place-items: center;
+  font-family: var(--font-display);
+  font-size: 40px;
+  text-shadow: 0 2px 12px rgba(0, 0, 0, 0.6);
+}
+
+@keyframes blink { 50% { opacity: 0.35; } }
+
+/* ---------- 墙上的小黑板 ---------- */
+/* 12-08 起弹幕挪到右侧，黑板从 860×590 放大到 980×880 */
+.chalk {
+  position: absolute;
+  top: 34px;
+  left: 50px;
+  width: 980px;
+  height: 880px;
+  transform: rotate(-0.6deg);
+  filter: drop-shadow(0 18px 24px rgba(0, 0, 0, 0.45));
+}
+
+.chalk__surface {
+  position: absolute;
+  inset: 0;
+  overflow: hidden;
+  border: 18px solid #8a5a33;
+  border-image: linear-gradient(135deg, #a26c3e, #6e4424 40%, #9a6438 70%, #5d391d) 1;
+  background:
+    radial-gradient(ellipse at 30% 20%, rgba(255, 255, 255, 0.07), transparent 60%),
+    radial-gradient(ellipse at 80% 90%, rgba(255, 255, 255, 0.05), transparent 50%),
+    repeating-radial-gradient(circle at 17% 33%, rgba(255, 255, 255, 0.018) 0 2px, transparent 2px 7px),
+    linear-gradient(160deg, #2f4a3f, #24392f 60%, #1e3128);
+  box-shadow: inset 0 0 60px rgba(0, 0, 0, 0.5);
+  color: #f1f3ea;
+  font-family: var(--font-display);
+  padding: 30px 40px;
+}
+
+.chalk__ledge {
+  position: absolute;
+  left: 30px;
+  right: 30px;
+  bottom: -14px;
+  height: 14px;
+  border-radius: 0 0 6px 6px;
+  background: linear-gradient(#7a4d2b, #5a3720);
+}
+.chalk__ledge i {
+  position: absolute;
+  top: -8px;
+  width: 54px;
+  height: 10px;
+  border-radius: 4px;
+  background: #f5f3ea;
+}
+.chalk__ledge i:nth-child(1) { left: 70px; }
+.chalk__ledge i:nth-child(2) { left: 140px; width: 38px; background: #ffd1dc; }
+
+.chalk__lesson { animation: chalk-in 0.5s ease; }
+@keyframes chalk-in { from { opacity: 0; filter: blur(3px); } }
+
+.chalk__question {
+  margin-bottom: 10px;
+  font-family: var(--font-body);
+  font-size: calc(22px * var(--fit, 1));
+  color: #b9e3ff;
+  opacity: 0.9;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+.chalk__title {
+  margin: 0 0 16px;
+  font-size: calc(52px * var(--fit, 1));
+  font-weight: 400;
+  color: #ffe9a8;
+  border-bottom: 3px dashed rgba(255, 255, 255, 0.35);
+  padding-bottom: 10px;
+}
+.chalk__body { display: flex; gap: 28px; }
+.chalk__points {
+  flex: 1;
+  margin: 0;
+  padding-left: 1.4em;
+  font-size: calc(36px * var(--fit, 1));
+  line-height: 1.55;
+}
+.chalk__points li {
+  opacity: 0;
+  animation: chalk-write 0.6s ease forwards;
+  animation-delay: calc(0.5s + var(--i) * 0.9s);
+}
+@keyframes chalk-write {
+  from { opacity: 0; clip-path: inset(0 100% 0 0); }
+  to { opacity: 1; clip-path: inset(0 0 0 0); }
+}
+.chalk__code {
+  margin: 16px 0 0;
+  padding: 14px 18px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.28);
+  font-family: var(--font-code);
+  font-size: calc(19px * var(--fit, 1));
+  line-height: 1.45;
+  white-space: pre-wrap;
+  opacity: 0;
+  animation: chalk-write 0.6s ease forwards;
+  animation-delay: calc(0.5s + var(--i) * 0.9s);
+}
+
+.chalk__link {
+  display: flex;
+  align-items: baseline;
+  gap: 14px;
+  margin-top: 18px;
+  padding: 10px 18px;
+  border: 3px dashed rgba(159, 215, 255, 0.55);
+  border-radius: 12px;
+  font-size: calc(24px * var(--fit, 1));
+  opacity: 0;
+  animation: chalk-write 0.6s ease forwards;
+  animation-delay: calc(0.5s + var(--i) * 0.9s);
+}
+.chalk__link span { color: #ffe9a8; }
+.chalk__link b { font-family: var(--font-code); font-size: calc(34px * var(--fit, 1)); font-weight: 600; color: #9fd7ff; }
+.chalk__photo { margin: 0; display: flex; flex-direction: column; align-items: center; gap: 10px; }
+.chalk__photo img {
+  width: 320px;
+  height: 320px;
+  object-fit: contain;
+  padding: 10px;
+  background: #fff;
+  border-radius: 6px;
+  transform: rotate(1.5deg);
+  box-shadow: 0 8px 18px rgba(0, 0, 0, 0.4);
+}
+.chalk__photo figcaption { font-size: 26px; color: #ffe9a8; }
+.chalk__photo--wide { flex: 1; }
+.chalk__photo--wide img {
+  width: 100%;
+  height: auto;
+  max-height: 520px;
+  object-fit: contain;
+  padding: 0;
+  background: none;
+  border-radius: 14px;
+  transform: none;
+}
+/* 产品网站截图：要点下面一张大图，像一个浏览器窗口贴在黑板上 */
+.chalk__body--stack { flex-direction: column; gap: 18px; }
+.chalk__photo--shot { align-items: center; }
+.chalk__photo--shot img {
+  width: auto;
+  height: auto;
+  max-width: 100%;
+  max-height: calc(400px * var(--fit, 1));
+  padding: 26px 0 0;
+  border-radius: 10px;
+  background:
+    radial-gradient(circle at 16px 13px, #ff6b5f 5px, transparent 6px),
+    radial-gradient(circle at 34px 13px, #ffbd2e 5px, transparent 6px),
+    radial-gradient(circle at 52px 13px, #28c840 5px, transparent 6px),
+    #e8e8ea;
+  object-fit: contain;
+  transform: rotate(-0.4deg);
+  box-shadow: 0 12px 28px rgba(0, 0, 0, 0.45);
+  animation: chalk-write 0.6s ease 1.2s both;
+}
+.chalk__photo-missing { width: 300px; height: 200px; display: grid; place-items: center; border: 3px dashed rgba(255, 255, 255, 0.4); font-size: 22px; opacity: 0.8; }
+
+/* 写代码模式 */
+.chalk__studio { display: flex; flex-direction: column; height: 100%; gap: 12px; }
+.chalk__studio[hidden] { display: none; }
+.chalk__studio-head { font-size: 30px; color: #ffe9a8; display: flex; align-items: center; gap: 10px; }
+.chalk__studio-by { font-family: var(--font-body); font-size: 20px; opacity: 0.75; color: #fff; }
+.chalk__studio-dot { width: 14px; height: 14px; border-radius: 50%; background: #ffd84d; }
+.chalk__studio-dot--writing { animation: blink 0.9s infinite; }
+.chalk__studio-dot--done { background: #4fd1a5; }
+.chalk__studio-dot--failed { background: #ff7a6b; }
+.chalk__typing {
+  flex: 1;
+  margin: 0;
+  overflow: hidden;
+  padding: 14px 18px;
+  border-radius: 8px;
+  background: rgba(0, 0, 0, 0.35);
+  font-family: var(--font-code);
+  font-size: 17px;
+  line-height: 1.45;
+  white-space: pre-wrap;
+  word-break: break-all;
+  color: #c8f7d4;
+}
+.chalk__caret { display: inline-block; width: 10px; height: 20px; margin-left: 2px; background: #c8f7d4; vertical-align: -3px; animation: blink 0.8s steps(1) infinite; }
+.chalk__preview { flex: 1; position: relative; overflow: hidden; border-radius: 8px; background: #0e1116; }
+/* 作品按 960x540 设计，缩放进黑板 */
+.chalk__preview iframe {
+  position: absolute;
+  top: 0;
+  left: 0;
+  width: 960px;
+  height: 540px;
+  border: 0;
+  transform: scale(0.775);
+  transform-origin: 0 0;
+}
+
+/* ---------- 弹幕：右侧信息卡下面，一直到底部推荐栏 ---------- */
+.live__chat {
+  flex: 1;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  gap: 8px;
+}
+/* 滚动区：内容从底部往上排，放不下时被顶部裁掉的是最旧的弹幕 */
+.chat-scroll {
+  flex: 1;
+  min-height: 0;
+  overflow: hidden;
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  /* 顶上渐隐，旧弹幕慢慢淡出而不是一刀切 */
+  mask-image: linear-gradient(transparent, #000 70px);
+}
+/* 不能被压缩：12-08 上线后写成了 min-height: 0，列表被压到容器高度、往下溢出，最新的几条反而被裁掉看不到 */
+.chat-box { flex: none; }
+.chat {
+  display: flex;
+  flex-direction: column;
+  justify-content: flex-end;
+  gap: 8px;
+  margin: 0;
+  padding: 0;
+  list-style: none;
+}
+.chat__line {
+  align-self: flex-start;
+  max-width: 100%;
+  word-break: break-all;
+  padding: 7px 14px;
+  border-radius: 14px;
+  background: rgba(0, 0, 0, 0.38);
+  backdrop-filter: blur(6px);
+  font-size: 22px;
+  line-height: 1.4;
+  text-shadow: 0 1px 2px rgba(0, 0, 0, 0.5);
+  animation: chat-in 0.35s ease;
+  transition: background 0.3s, box-shadow 0.3s;
+}
+.chat__line:nth-last-child(n + 8):not(.is-focused) { opacity: 0.6; }
+@keyframes chat-in { from { opacity: 0; transform: translateY(12px); } }
+.chat__name { margin-right: 10px; color: #9fd7ff; }
+.chat__sc { margin-right: 8px; padding: 1px 8px; border-radius: 6px; background: #ffb020; color: #3a2400; font-size: 18px; }
+.chat__line--superchat { background: rgba(255, 176, 32, 0.42); }
+.chat__line--gift .chat__text { color: #ffd1dc; }
+/* 她正在回答的弹幕：高亮 + 「▶ 回复中」，和气泡顶上的「回复 @谁」对得上 */
+.chat__line.is-focused { background: rgba(63, 124, 240, 0.62); box-shadow: 0 0 0 2px rgba(159, 215, 255, 0.8); }
+.chat__badge {
+  display: inline-block;
+  margin-right: 8px;
+  padding: 0 8px;
+  border-radius: 6px;
+  background: #ffd84d;
+  color: #2a2000;
+  font-size: 16px;
+  font-weight: 700;
+  vertical-align: 2px;
+  animation: blink 1.4s ease-in-out infinite;
+}
+/* 被新弹幕挤出去的正在回答的弹幕，钉在顶上 */
+.chat--pinned { flex: none; padding-bottom: 8px; border-bottom: 1px dashed rgba(255, 255, 255, 0.3); }
+.chat__done { margin-left: 8px; color: #9fe8c6; font-weight: 700; }
+.chat__line.is-answered:not(.is-focused) { background: rgba(0, 0, 0, 0.3); }
+
+/* ---------- 大肥鱼 ---------- */
+.live__avatar {
+  position: absolute;
+  left: 980px;
+  bottom: 60px;
+  width: 600px;
+  height: 760px;
+  z-index: 3;
+}
+.live__avatar .fish {
+  right: 0;
+  bottom: 0;
+  width: 600px;
+  height: 600px;
+}
+.live__avatar .fish__shadow { background: radial-gradient(rgba(0, 0, 0, 0.45), transparent 70%); }
+
+/* ---------- 说话气泡 ---------- */
+/* 位置由 SpeechBubble 每帧计算（translate + --tail）：平时在她头顶、尾巴指向她；
+   她走到右上角信息卡下面时改到头部左侧、尾巴横向指着她。整句预留尺寸，逐字出现时保持稳定。 */
+.bubble {
+  --tail: 170px; /* 头顶模式：尾巴距气泡左边缘；侧边模式：尾巴距气泡上边缘 */
+  --bubble-bg: #fffdf8;
+  --bubble-line: #8cc4f2;
+  position: absolute;
+  left: 0;
+  top: 0;
+  transition: translate 0.22s ease-out;
+  z-index: 4;
+  min-width: 300px;
+  /* 她站在黑板和右侧弹幕之间，那里大约 470 宽，气泡宁可高一点也不盖黑板 */
+  max-width: 460px;
+  padding: 24px 40px 24px 32px;
+  border: 3px solid var(--bubble-line);
+  border-radius: 30px;
+  background:
+    radial-gradient(circle at 100% 0, rgba(191, 230, 255, 0.55), transparent 42%),
+    var(--bubble-bg);
+  color: #1d2550;
+  box-shadow:
+    inset 0 -4px 0 rgba(140, 196, 242, 0.18),
+    0 0 0 5px rgba(255, 255, 255, 0.55),
+    0 16px 36px rgba(20, 24, 60, 0.3);
+  font-family: var(--font-display);
+  font-size: 34px;
+  line-height: 1.45;
+  letter-spacing: 0.03em;
+  transform-origin: var(--tail) calc(100% + 24px);
+  animation: bubble-pop 0.32s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+/* 尾巴：转 45° 的小方块，只露出带描边的两条边，和气泡描边连成一体 */
+.bubble::after {
+  content: '';
+  position: absolute;
+  left: calc(var(--tail) - 15px);
+  bottom: -17px;
+  width: 26px;
+  height: 26px;
+  background: var(--bubble-bg);
+  border-right: 3px solid var(--bubble-line);
+  border-bottom: 3px solid var(--bubble-line);
+  border-bottom-right-radius: 6px;
+  transform: rotate(45deg);
+}
+/* 右上角一颗小星星，呼应大肥鱼身边的闪光特效，慢慢闪 */
+.bubble::before {
+  content: '';
+  position: absolute;
+  right: 18px;
+  top: 14px;
+  width: 18px;
+  height: 18px;
+  background: #8cc4f2;
+  clip-path: polygon(50% 0, 62% 38%, 100% 50%, 62% 62%, 50% 100%, 38% 62%, 0 50%, 38% 38%);
+  opacity: 0.8;
+  animation: bubble-twinkle 2.4s ease-in-out infinite;
+}
+/* 侧边模式：尾巴挪到气泡右边，转个方向横着指向她的脸 */
+.bubble--side { transform-origin: calc(100% + 24px) var(--tail); }
+.bubble--side::after {
+  left: auto;
+  bottom: auto;
+  right: -17px;
+  top: calc(var(--tail) - 15px);
+  transform: rotate(-45deg);
+}
+.bubble--side::before { right: auto; left: 18px; }
+@keyframes bubble-twinkle { 50% { opacity: 0.3; transform: scale(0.7) rotate(20deg); } }
+.bubble__text { position: relative; }
+/* 气泡顶上的「回复 @谁：原话」，一眼看出在回哪条弹幕 */
+.bubble__reply {
+  display: flex;
+  gap: 8px;
+  margin: -4px 0 10px;
+  padding-bottom: 8px;
+  border-bottom: 2px dashed rgba(140, 196, 242, 0.6);
+  font-family: var(--font-body);
+  font-size: 19px;
+  line-height: 1.35;
+  letter-spacing: 0;
+  color: #5a6a90;
+}
+.bubble__reply b { flex: none; color: #2f6fd6; }
+.bubble__reply span { min-width: 0; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
+.bubble__ghost { visibility: hidden; }
+.bubble__typed { position: absolute; inset: 0; }
+@keyframes bubble-pop { from { opacity: 0; transform: scale(0.8); } }
+
+/* ---------- 右侧 ---------- */
+.live__right {
+  position: absolute;
+  top: 28px;
+  bottom: 88px;
+  right: var(--right-panel-inset);
+  width: var(--right-panel-width);
+  display: flex;
+  flex-direction: column;
+  gap: 16px;
+  z-index: 4;
+}
+
+.host,
+.side {
+  border-radius: 20px;
+  background: rgba(14, 18, 34, 0.5);
+  backdrop-filter: blur(14px) saturate(1.2);
+  border: 1px solid rgba(255, 255, 255, 0.14);
+  box-shadow: 0 10px 30px rgba(0, 0, 0, 0.25);
+}
+
+.host { padding: 20px 22px 18px; }
+.host__head { display: flex; justify-content: space-between; align-items: center; font-size: 17px; opacity: 0.85; }
+.host__tags { display: flex; gap: 6px; }
+.host__ai,
+.host__hint { padding: 2px 9px; border-radius: 999px; font-size: 15px; white-space: nowrap; }
+.host__ai { border: 1px solid rgba(159, 232, 198, 0.55); color: #9fe8c6; }
+.host__hint { background: #f0a020; color: #1d1d1d; }
+.host__tokens {
+  display: block;
+  margin-top: 4px;
+  font-family: var(--font-code);
+  font-size: 46px;
+  line-height: 1.15;
+  letter-spacing: 0.01em;
+  color: #9fe8c6;
+  text-shadow: 0 0 18px rgba(159, 232, 198, 0.25);
+}
+.host__divider {
+  display: flex;
+  align-items: center;
+  gap: 10px;
+  margin: 14px 0 10px;
+  font-size: 15px;
+  opacity: 0.7;
+}
+.host__divider::after { content: ''; flex: 1; height: 1px; background: rgba(255, 255, 255, 0.18); }
+.host__plays { display: grid; grid-template-columns: repeat(3, 1fr); gap: 8px; margin: 0; padding: 0; list-style: none; }
+.host__plays li {
+  padding: 7px 4px;
+  border-radius: 12px;
+  background: rgba(255, 255, 255, 0.08);
+  text-align: center;
+  font-size: 18px;
+  font-weight: 600;
+  color: #ffd84d;
+  white-space: nowrap;
+}
+.host__follow {
+  margin-top: 10px;
+  padding: 9px 12px;
+  border-radius: 12px;
+  background: #ff6b9a;
+  color: #fff;
+  font-size: 19px;
+  font-weight: 600;
+  text-align: center;
+}
+
+.side { padding: 18px 20px; min-height: 160px; }
+.side__guide { margin: 0; padding: 0; list-style: none; display: flex; flex-direction: column; gap: 10px; font-size: 17px; }
+.side__guide b { display: inline-block; min-width: 64px; margin-right: 8px; color: #ffd84d; font-weight: 600; }
+.side--danmaku .chat__line { background: rgba(255, 255, 255, 0.08); }
+
+/* ---------- 底部推荐区 ---------- */
+.bar {
+  position: absolute;
+  left: 0;
+  right: 0;
+  bottom: 0;
+  height: 76px;
+  display: flex;
+  align-items: center;
+  gap: 24px;
+  padding: 0 34px;
+  background: linear-gradient(transparent, rgba(0, 0, 0, 0.55) 35%);
+  z-index: 5;
+}
+.bar__hub {
+  flex: none;
+  display: flex;
+  align-items: baseline;
+  gap: 12px;
+  padding: 8px 18px;
+  border-radius: 12px;
+  background: rgba(255, 216, 77, 0.92);
+  color: #3a2a00;
+  font-size: 18px;
+}
+.bar__hub b { font-family: var(--font-code); font-size: 24px; }
+.bar__viewport { flex: 1; overflow: hidden; mask-image: linear-gradient(90deg, transparent, #000 4%, #000 96%, transparent); }
+.bar__track { display: flex; width: max-content; animation: bar-scroll 60s linear infinite; }
+@keyframes bar-scroll { to { transform: translateX(-50%); } }
+.bar__chip { display: flex; align-items: center; gap: 10px; margin-right: 44px; font-size: 19px; white-space: nowrap; }
+.bar__chip img { width: 28px; height: 28px; border-radius: 6px; background: #fff; object-fit: contain; padding: 2px; }
+.bar__chip span { opacity: 0.75; font-family: var(--font-code); font-size: 17px; }
+.bar__spotlight {
+  flex: 1;
+  display: flex;
+  align-items: center;
+  gap: 16px;
+  font-size: 22px;
+  animation: spotlight-in 0.5s cubic-bezier(0.34, 1.56, 0.64, 1);
+}
+.bar__spotlight img { width: 42px; height: 42px; border-radius: 10px; background: #fff; object-fit: contain; padding: 3px; }
+.bar__spotlight b { font-family: var(--font-display); font-size: 30px; color: #ffe9a8; }
+.bar__spotlight em { font-style: normal; font-family: var(--font-code); color: #9fd7ff; }
+@keyframes spotlight-in { from { opacity: 0; transform: translateY(20px) scale(0.96); } }
+
+/* ---------- 休息 ---------- */
+.live__rest {
+  position: absolute;
+  inset: 0;
+  z-index: 8;
+  display: grid;
+  place-items: center;
+  background: rgba(0, 0, 0, 0.45);
+  font-family: var(--font-display);
+  font-size: 44px;
+}

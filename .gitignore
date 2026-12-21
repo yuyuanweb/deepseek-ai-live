@@ -1,0 +1,15 @@
+node_modules
+dist
+data
+.env
+*.log
+.DS_Store
+assets/avatar/debug
+assets/avatar/generate.log
+backup
+assets/scenes-raw
+ops/config.env
+ops/.cache
+.env.*
+!.env.example
+.claude/settings.local.json
