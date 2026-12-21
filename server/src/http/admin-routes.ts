@@ -2,7 +2,7 @@ import { timingSafeEqual } from 'node:crypto';
 import { readFile } from 'node:fs/promises';
 import type { FastifyInstance, FastifyRequest } from 'fastify';
 import { z } from 'zod';
-import type { AdminStatus, AnalyticsResponse, ChangelogResponse, LogsResponse } from '@bcdh/shared';
+import type { AdminStatus, AnalyticsResponse, ChangelogResponse, LogsResponse, ObsStreamStatus } from '@bcdh/shared';
 import type { AnalyticsStore } from '../analytics/day-analytics';
 import type { DailyReview } from '../agent/daily-review';
 import type { Director } from '../agent/director';
@@ -12,6 +12,7 @@ import type { BudgetGuard } from '../budget/budget-guard';
 import type { LiveLog } from '../core/live-log';
 import { SlidingWindowLimiter } from '../core/rate-limiter';
 import type { MockSource } from '../danmaku/sources/mock-source';
+import { getStreamStatus, setStreaming, type ObsOptions } from '../obs/obs-client';
 import type { DanmakuSource } from '../danmaku/types';
 import type { StageHub } from '../stage/stage-hub';
 
@@ -27,7 +28,10 @@ export interface AdminDeps {
   liveLog: LiveLog;
   review: DailyReview;
   analytics: AnalyticsStore;
+  /** docs/CHANGELOG.md 的路径 */
   changelogFile: string;
+  /** 直播机 OBS 的 WebSocket 连接信息 */
+  obs: ObsOptions;
 }
 
 const OpSchema = z.discriminatedUnion('op', [
@@ -46,9 +50,7 @@ const InjectSchema = z.object({
 });
 
 const SaySchema = z.object({ text: z.string().trim().min(1).max(120) });
-const SettingsSchema = z
-  .object({ idleTalk: z.boolean(), soundEnabled: z.boolean(), shopCart: z.boolean() })
-  .partial()
+const SettingsSchema = z.object({ idleTalk: z.boolean(), soundEnabled: z.boolean(), shopCart: z.boolean() }).partial()
   .refine((patch) => Object.values(patch).some((v) => v !== undefined));
 
 const AUTH_FAIL_LIMIT = 10;
@@ -115,6 +117,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         return { ok: true };
       });
 
+      // 测试用：模拟观众进房 / 点赞
       admin.post('/activity', async (req, reply) => {
         const body = z.object({ kind: z.enum(['enter', 'like']), userName: z.string().trim().min(1).max(20) }).safeParse(req.body);
         if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
@@ -122,6 +125,7 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         return { ok: true };
       });
 
+      // 测试用：模拟开播 / 下播
       admin.post('/live-status', async (req, reply) => {
         const body = z.object({ status: z.enum(['start', 'end']) }).safeParse(req.body);
         if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
@@ -182,6 +186,26 @@ export async function registerAdminRoutes(app: FastifyInstance, deps: AdminDeps)
         deps.liveLog.record('admin', { action: 'resume' });
         deps.liveControl.setPaused(false);
         return { ok: true };
+      });
+
+      admin.get('/obs', async (): Promise<ObsStreamStatus> => getStreamStatus(deps.obs));
+
+      // 开始/停止 OBS 推流：外网时通过 Tailscale 打开后台操作，B 站那边开播/关播仍在 B 站自己操作
+      let obsBusy = false;
+      admin.post('/obs/stream', async (req, reply) => {
+        const body = z.object({ action: z.enum(['start', 'stop']) }).safeParse(req.body);
+        if (!body.success) return reply.code(400).send({ error: body.error.issues[0]?.message });
+        if (obsBusy) return reply.code(409).send({ error: '上一个推流操作还没完成' });
+        obsBusy = true;
+        deps.liveLog.record('admin', { action: `obs_${body.data.action}` });
+        try {
+          return await setStreaming(deps.obs, body.data.action === 'start');
+        } catch (err) {
+          deps.liveLog.record('admin', { action: `obs_${body.data.action}_failed`, error: (err as Error).message });
+          return reply.code(502).send({ error: (err as Error).message });
+        } finally {
+          obsBusy = false;
+        }
       });
 
       admin.post('/settings', async (req, reply) => {

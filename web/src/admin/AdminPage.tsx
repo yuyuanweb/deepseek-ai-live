@@ -1,5 +1,5 @@
-import { useCallback, useState, type FormEvent } from 'react';
-import type { AdminStatus, StageMode, ViewerEventKind } from '@bcdh/shared';
+import { useCallback, useEffect, useState, type FormEvent } from 'react';
+import type { AdminStatus, ObsStreamStatus, StageMode, ViewerEventKind } from '@bcdh/shared';
 import { adminApi, tokenStore } from './admin-api';
 import { AnalyticsPanel } from './AnalyticsPanel';
 import { ChangelogPanel, LogPanel, ReportPanel } from './LogPanel';
@@ -37,13 +37,12 @@ function StatusPanel({ status }: { status: AdminStatus }) {
   const ratio = Math.min(budget.spentCny / budget.limitCny, 1);
   return (
     <section className="admin-card">
+      <ObsPanel onAir={status.onAir} />
+
       <h2>运行状态</h2>
       <dl className="admin-stats">
         <dt>模式</dt>
-        <dd>
-          {MODE_LABEL[status.mode]}
-          {status.paused && '（已手动暂停）'}
-        </dd>
+        <dd>{MODE_LABEL[status.mode]}{status.paused && '（已手动暂停）'}</dd>
         <dt>直播间</dt>
         <dd>{status.onAir ? '直播中' : '未开播'}</dd>
         <dt>弹幕源</dt>
@@ -72,6 +71,79 @@ function StatusPanel({ status }: { status: AdminStatus }) {
         ))}
       </ul>
     </section>
+  );
+}
+
+const OBS_POLL_MS = 10_000;
+
+function formatDuration(ms: number): string {
+  const s = Math.floor(ms / 1000);
+  const h = Math.floor(s / 3600);
+  const m = Math.floor((s % 3600) / 60);
+  return h ? `${h} 小时 ${m} 分` : `${m} 分 ${s % 60} 秒`;
+}
+
+function describeObs(obs: ObsStreamStatus): string {
+  if (!obs.reachable) return `连不上 OBS：${obs.error ?? '未知原因'}`;
+  if (!obs.streaming) return '未推流';
+  if (!obs.pushing) return '推流开着，但还没推出去（正在连接或断线重连）。B 站没开播或推流码不对时会一直这样';
+  const dropped = obs.totalFrames ? ` · 丢帧 ${((obs.skippedFrames / obs.totalFrames) * 100).toFixed(2)}%` : '';
+  return `推流中 · 已推 ${formatDuration(obs.durationMs)}${dropped}`;
+}
+
+/** 上下播：开停直播机 OBS 的推流。B 站那边的开播 / 关播仍在 B 站直播中心操作 */
+function ObsPanel({ onAir }: { onAir: boolean }) {
+  const [obs, setObs] = useState<ObsStreamStatus | null>(null);
+  const [busy, setBusy] = useState(false);
+  const [message, setMessage] = useState<string | null>(null);
+
+  const refresh = useCallback(async () => {
+    try {
+      setObs(await adminApi.obs());
+    } catch (err) {
+      setMessage((err as Error).message);
+    }
+  }, []);
+
+  useEffect(() => {
+    void refresh();
+    const timer = window.setInterval(refresh, OBS_POLL_MS);
+    return () => window.clearInterval(timer);
+  }, [refresh]);
+
+  const toggle = async (action: 'start' | 'stop') => {
+    if (action === 'stop' && !window.confirm('确定停止 OBS 推流？直播间画面会中断。')) return;
+    setBusy(true);
+    setMessage(action === 'start' ? '正在开始推流，最多等 15 秒…' : '正在停止推流…');
+    try {
+      const next = await adminApi.obsStream({ action });
+      setObs(next);
+      setMessage(action === 'start' ? '已开始推流' : '已停止推流');
+    } catch (err) {
+      setMessage((err as Error).message);
+      void refresh();
+    } finally {
+      setBusy(false);
+    }
+  };
+
+  return (
+    <>
+      <h2>上下播 · OBS 推流</h2>
+      <p className={`admin-obs__state${obs?.streaming && !obs.pushing ? ' is-warn' : ''}`}>{obs ? describeObs(obs) : '查询中…'}</p>
+      <div className="admin-row">
+        <button disabled={busy || !obs?.reachable || obs.streaming} onClick={() => void toggle('start')}>
+          开始推流
+        </button>
+        <button className="is-danger" disabled={busy || !obs?.reachable || !obs.streaming} onClick={() => void toggle('stop')}>
+          停止推流
+        </button>
+      </div>
+      {message && <p className="admin-message">{message}</p>}
+      <p className="admin-hint">
+        B 站直播间：{onAir ? '直播中' : '未开播'}。这里只开停 OBS 推流；B 站要求先开播（或换推流码）时，在 B 站直播中心操作。
+      </p>
+    </>
   );
 }
 
@@ -116,7 +188,12 @@ function ActionPanel({ status, onDone }: { status: AdminStatus; onDone: () => vo
         )}
         <button
           className={status.idleTalk ? '' : 'is-muted'}
-          onClick={() => run(() => adminApi.setSettings({ idleTalk: !status.idleTalk }), status.idleTalk ? '已关闭闲聊' : '已开启闲聊')}
+          onClick={() =>
+            run(
+              () => adminApi.setSettings({ idleTalk: !status.idleTalk }),
+              status.idleTalk ? '已关闭闲聊' : '已开启闲聊',
+            )
+          }
         >
           {status.idleTalk ? '闲聊：开' : '闲聊：关'}
         </button>
@@ -125,7 +202,10 @@ function ActionPanel({ status, onDone }: { status: AdminStatus; onDone: () => vo
           aria-pressed={status.soundEnabled}
           className={status.soundEnabled ? '' : 'is-muted'}
           onClick={() =>
-            run(() => adminApi.setSettings({ soundEnabled: !status.soundEnabled }), status.soundEnabled ? '已关闭直播声音' : '已开启直播声音')
+            run(
+              () => adminApi.setSettings({ soundEnabled: !status.soundEnabled }),
+              status.soundEnabled ? '已关闭直播声音' : '已开启直播声音',
+            )
           }
         >
           直播声音 · {status.soundEnabled ? '开' : '关'}
@@ -135,13 +215,19 @@ function ActionPanel({ status, onDone }: { status: AdminStatus; onDone: () => vo
           aria-pressed={status.shopCart}
           className={status.shopCart ? '' : 'is-muted'}
           onClick={() =>
-            run(() => adminApi.setSettings({ shopCart: !status.shopCart }), status.shopCart ? '已关闭带货口播' : '已开启带货口播')
+            run(
+              () => adminApi.setSettings({ shopCart: !status.shopCart }),
+              status.shopCart ? '已关闭带货口播' : '已开启带货口播',
+            )
           }
         >
           带货口播 · {status.shopCart ? '开' : '关'}
         </button>
       </div>
       <p className="admin-hint">开启后，无人互动时大肥鱼会自己讲小课堂、穿插口播推荐（大模型不可用时退回固定片单），有真人互动会立刻打断。</p>
+
+      <p className="admin-hint">带货口播：打开前先确认编程导航和面试鸭都在直播间购物车里，否则观众点不到。商品下架时记得关闭。</p>
+
       <p className="admin-hint">关闭声音后字幕照常显示。若浏览器拦截自动播放，请在直播预览页点击一下，再收听。</p>
 
       <h2>直播间指令</h2>
@@ -157,6 +243,9 @@ function ActionPanel({ status, onDone }: { status: AdminStatus; onDone: () => vo
         </button>
         <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'scene', value: 'day' }), '已切到白天')}>
           白天
+        </button>
+        <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'panel', value: 'danmaku' }), '右侧切到弹幕')}>
+          右侧：弹幕
         </button>
         <button className="is-muted" onClick={() => run(() => adminApi.op({ op: 'panel', value: 'status' }), '右侧切到玩法')}>
           右侧：玩法

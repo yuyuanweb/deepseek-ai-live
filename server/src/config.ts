@@ -73,6 +73,9 @@ const EnvSchema = z
     DAILY_REVIEW_AT: z.string().regex(/^\d{2}:\d{2}$/).default('23:30'),
     HANG_WATCHDOG_SEC: z.coerce.number().min(0).max(600).optional(),
 
+    OBS_WS_URL: z.string().default('ws://127.0.0.1:4455'),
+    OBS_WS_PASSWORD: optionalString,
+
     ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
     ALERT_WEBHOOK_URL: optionalString,
 
@@ -200,6 +203,7 @@ function buildConfig() {
     tts: buildTtsConfig(env),
     ttsCacheMaxBytes: env.TTS_CACHE_MAX_MB * 1024 * 1024,
     budget: { dailyLimitCny: env.BUDGET_DAILY_CNY, degradeRatio: env.BUDGET_DEGRADE_RATIO },
+    obs: { url: env.OBS_WS_URL, password: env.OBS_WS_PASSWORD },
     alert: env.ALERT_WEBHOOK_URL ? { kind: env.ALERT_WEBHOOK_KIND, url: env.ALERT_WEBHOOK_URL } : null,
     moderation: { customWordsFile: env.MODERATION_WORDS_FILE ? resolve(ROOT_DIR, env.MODERATION_WORDS_FILE) : undefined },
     logging: {

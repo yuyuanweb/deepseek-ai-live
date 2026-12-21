@@ -8,28 +8,28 @@ import { LiveControl } from './agent/live-control';
 import { MessageScheduler } from './agent/message-scheduler';
 import { ViewerIngest } from './agent/viewer-ingest';
 import { ViewerMemory } from './agent/viewer-memory';
-import { AnalyticsStore } from './analytics/day-analytics';
 import { Alerter } from './budget/alerter';
+import { SustainedAlert } from './core/sustained-alert';
+import { checkUncleanExit } from './core/unclean-exit';
+import { consumeHangReport, describeHang, startHangWatchdog } from './core/hang-watchdog';
+import { AudioHealthMonitor } from './stage/audio-health';
+import { AnalyticsStore } from './analytics/day-analytics';
 import { BudgetGuard } from './budget/budget-guard';
 import { UsageStore } from './budget/usage-store';
 import { config, ROOT_DIR } from './config';
-import { consumeHangReport, describeHang, startHangWatchdog } from './core/hang-watchdog';
+import { beijingDate } from './core/time';
 import { LiveLog } from './core/live-log';
 import { flushLogger, logger } from './core/logger';
 import { SettingsStore } from './core/settings-store';
-import { SustainedAlert } from './core/sustained-alert';
-import { beijingDate } from './core/time';
-import { checkUncleanExit } from './core/unclean-exit';
-import { LiveStatusMonitor } from './danmaku/live-status-monitor';
 import { BilibiliSource } from './danmaku/sources/bilibili/bilibili-source';
 import { MockSource } from './danmaku/sources/mock-source';
+import { LiveStatusMonitor } from './danmaku/live-status-monitor';
 import type { DanmakuSource, LiveStatus, LiveStatusDetail } from './danmaku/types';
 import { createHttpServer } from './http/http-server';
 import { showcaseResources } from './knowledge/catalog';
 import { LlmGateway } from './llm/llm-gateway';
 import { LlmHealthMonitor } from './llm/llm-health';
 import { Moderator } from './moderation/moderator';
-import { AudioHealthMonitor } from './stage/audio-health';
 import { LayoutGuard } from './stage/layout-guard';
 import { SceneDirector } from './stage/scene-director';
 import { StageHub } from './stage/stage-hub';
@@ -76,9 +76,13 @@ function sanitizedConfigSnapshot() {
 }
 
 const HEALTH_CHECK_INTERVAL_MS = 30_000;
+/** 部署重启时画面端几秒内就会重连，满 3 分钟还没有才算 OBS 那边出了问题 */
 const STAGE_DOWN_ALERT_MS = 3 * 60_000;
+/** B 站重连撞冷却期（7001）时退避最长 60 秒，满 5 分钟还连不上才告警 */
 const SOURCE_DOWN_ALERT_MS = 5 * 60_000;
+/** 进程在跑就有这个文件，正常退出时删掉；启动时还在说明上次是崩溃、被强杀或断电 */
 const RUNNING_MARKER = '.running';
+/** 未捕获异常告警的最小间隔 */
 const PROCESS_ERROR_ALERT_COOLDOWN_MS = 30 * 60_000;
 
 async function main(): Promise<void> {
@@ -97,9 +101,11 @@ async function main(): Promise<void> {
     logger.error({ hang }, `上次${hangText}`);
     liveLog.record('runtime_error', { component: 'process', errorType: 'hang', message: hangText, stack: hang.jsStack?.join('\n').slice(0, 600) });
   }
+  // 卡死的进程被强杀后一定留下 running 标记，所以卡死告警跟着「上次没有正常退出」一起发；卡死必须报，不受冷却限制
   if (config.isProduction) checkUncleanExit(runningMarker, alerter, hang ? 0 : PROCESS_ERROR_ALERT_COOLDOWN_MS, Date.now(), hangText);
   const watchdog = config.hangWatchdogMs > 0 ? startHangWatchdog({ logDir, timeoutMs: config.hangWatchdogMs, logger }) : null;
 
+  // 今日 token 累计落盘，重启后状态框不归零
   const tokenFile = join(config.dataDir, 'tokens.json');
   let tokensToday = 0;
   try {
@@ -154,6 +160,7 @@ async function main(): Promise<void> {
   const scenes = new SceneDirector(
     hub,
     liveLog,
+    // dev 下 vite 直接读 web/public；生产只认构建产物，避免挑到没构建进去的新图
     config.isProduction ? [config.webDistDir] : [resolve(ROOT_DIR, 'web/public')],
     config.scene.rotateMs,
   );
@@ -196,29 +203,14 @@ async function main(): Promise<void> {
   const analytics = new AnalyticsStore({ liveLog, dataDir: config.dataDir, logger });
   const mockSource = new MockSource();
   const sources: DanmakuSource[] =
-    config.danmaku.source === 'bilibili'
-      ? [new BilibiliSource(config.danmaku, logger, liveLog, join(config.dataDir, 'bili-game.json')), mockSource]
-      : [mockSource];
+    config.danmaku.source === 'bilibili' ? [new BilibiliSource(config.danmaku, logger, liveLog, join(config.dataDir, 'bili-game.json')), mockSource] : [mockSource];
   const primarySource = sources[0]!;
 
   const app = await createHttpServer({
     hub,
     webDistDir: config.webDistDir,
     devWebUrl: config.devWebUrl,
-    admin: {
-      adminToken: config.server.adminToken,
-      source: primarySource,
-      mockSource,
-      director,
-      liveControl,
-      budget,
-      scheduler,
-      hub,
-      liveLog,
-      review,
-      analytics,
-      changelogFile: join(ROOT_DIR, 'docs/CHANGELOG.md'),
-    },
+    admin: { adminToken: config.server.adminToken, source: primarySource, mockSource, director, liveControl, budget, scheduler, hub, liveLog, review, analytics, changelogFile: join(ROOT_DIR, 'docs/CHANGELOG.md'), obs: config.obs },
   });
 
   liveLog.record('session_start', {
@@ -235,6 +227,7 @@ async function main(): Promise<void> {
   };
   for (const source of sources) await source.start(ingest.handle, ingest.handleActivity, onLiveStatus);
 
+  // 这两种故障服务照常、画面也可能照常，只有服务自己知道；只在直播机（生产）上查，本地调试不往告警群发
   let healthTimer: NodeJS.Timeout | null = null;
   if (config.isProduction) {
     const stageDown = new SustainedAlert(alerter, STAGE_DOWN_ALERT_MS, {
@@ -247,6 +240,7 @@ async function main(): Promise<void> {
       up: 'B 站弹幕连接已恢复。',
     });
     healthTimer = setInterval(() => {
+      // 下播时 OBS 关掉是正常的，只在直播中查画面端
       stageDown.update(director.isOnAir && hub.clientCount === 0);
       sourceDown.update(!primarySource.isConnected());
     }, HEALTH_CHECK_INTERVAL_MS);
@@ -267,6 +261,7 @@ async function main(): Promise<void> {
       (config.devWebUrl ? '（dev 模式，前端由 vite 提供）' : ''),
   );
 
+  // 进程不会因此退出，但可能有功能已经坏了；9 天日志里一次都没有，出现就值得看
   let lastProcessAlertAt = 0;
   const alertProcessError = (kind: string, message: string) => {
     const now = Date.now();
@@ -302,6 +297,7 @@ async function main(): Promise<void> {
   const shutdown = async (signal: string) => {
     if (shuttingDown) return;
     shuttingDown = true;
+    // 先删：收到 SIGTERM 就算正常退出，关得慢被 launchd 强杀也不该报「异常重启」
     rmSync(runningMarker, { force: true });
     logger.info({ signal }, '正在关闭');
     if (healthTimer) clearInterval(healthTimer);

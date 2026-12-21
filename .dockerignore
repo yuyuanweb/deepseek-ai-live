@@ -1,0 +1,14 @@
+node_modules
+**/node_modules
+dist
+web/dist
+data
+.env
+.env.*
+!.env.example
+.git
+.DS_Store
+ops/config.env
+ops/.cache
+backup
+*.log

@@ -1,0 +1,16 @@
+services:
+  ai-live:
+    build: .
+    container_name: deepseek-ai-live
+    restart: unless-stopped
+    env_file:
+      - .env
+    environment:
+      HOST: 0.0.0.0
+      PORT: 8787
+      NODE_ENV: production
+      TZ: Asia/Shanghai
+    ports:
+      - "${PORT:-8787}:8787"
+    volumes:
+      - ./data:/app/data

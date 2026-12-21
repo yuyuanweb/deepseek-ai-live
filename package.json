@@ -7,7 +7,10 @@
     "build": "pnpm --filter @bcdh/web build",
     "start": "pnpm --filter @bcdh/server start",
     "typecheck": "pnpm -r typecheck",
+    "avatar:gen": "node scripts/avatar/generate.mjs",
+    "avatar:build": "node scripts/avatar/build.mjs",
     "log:report": "node scripts/log-report.mjs",
+    "ops": "bash ops/live.sh",
     "standby:gen": "pnpm --filter @bcdh/server standby:gen"
   },
   "devDependencies": {
