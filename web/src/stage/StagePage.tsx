@@ -2,11 +2,11 @@ import { useCallback, useEffect, useRef, useState } from 'react';
 import type { DanmakuItem, StageClientTelemetry } from '@bcdh/shared';
 import { useBgm } from './audio/useBgm';
 import { FishAvatar } from './avatar/FishAvatar';
+import type { WanderBounds } from './avatar/useWander';
 import { useAvatarDirector } from './avatar/useAvatarDirector';
 import { useReaction } from './avatar/useReaction';
-import type { WanderBounds } from './avatar/useWander';
 import { BottomBar } from './live/BottomBar';
-import { Chalkboard } from './live/Chalkboard';
+import { Chalkboard, type WorkHealthReport } from './live/Chalkboard';
 import { ChatFeed } from './live/ChatFeed';
 import { HostStatus } from './live/HostStatus';
 import { Safe } from './live/Safe';
@@ -19,10 +19,18 @@ import { useSpeechPlayer } from './state/useSpeechPlayer';
 import { useStageConnection } from './state/useStageConnection';
 import './live/live.css';
 
+/**
+ * 大肥鱼的活动范围（相对默认站位 x≈1280 的水平偏移，画布 1920 宽）。
+ * 12-08 起弹幕在右侧信息卡下面、黑板放大到 980 宽，她站在两者中间：
+ * - 黑板上有讲解或作品：只在黑板和右侧弹幕之间活动，不挡内容
+ * - 黑板空着：可以走到黑板前面，但不走进右侧弹幕栏
+ */
 const WANDER_BUSY_BOARD: WanderBounds = { min: -90, max: 90 };
 const WANDER_FREE: WanderBounds = { min: -860, max: 90 };
+
 const EMPTY: string[] = [];
 
+/** 回答过的弹幕：高亮过、然后高亮撤掉的那些，弹幕区打 ✓，观众知道自己被回了 */
 function useAnsweredIds(focusIds: string[]): Set<string> {
   const [answered, setAnswered] = useState<Set<string>>(() => new Set());
   const prev = useRef<string[]>([]);
@@ -33,12 +41,14 @@ function useAnsweredIds(focusIds: string[]): Set<string> {
     setAnswered((old) => {
       const next = new Set(old);
       done.forEach((id) => next.add(id));
+      // 只留最近的，弹幕列表本来也只保留几十条
       return next.size > 200 ? new Set([...next].slice(-100)) : next;
     });
   }, [focusIds]);
   return answered;
 }
 
+/** 气泡顶上的「回复 @谁：原话」：只在这句话确实是回正在高亮的那几条弹幕时显示 */
 function replyLineOf(danmaku: DanmakuItem[], focusIds: string[], replyTo: string[]): { userName: string; text: string; more: number } | null {
   if (!focusIds.length || !replyTo.length) return null;
   const hits = danmaku.filter((d) => focusIds.includes(d.id) && d.kind === 'danmaku' && replyTo.includes(d.userName));
@@ -53,6 +63,10 @@ export function StagePage() {
   const handleTelemetry = useCallback((msg: StageClientTelemetry) => sendTelemetryRef.current(msg), []);
   const onRenderError = useCallback(
     (component: string, error: string) => sendTelemetryRef.current({ type: 'telemetry', kind: 'render_error', component, error }),
+    [],
+  );
+  const onWorkHealth = useCallback(
+    (msg: WorkHealthReport) => sendTelemetryRef.current({ type: 'telemetry', kind: 'work_health', ...msg }),
     [],
   );
   const { cue, play, stop, silence, unlock, readLevel } = useSpeechPlayer(handleTelemetry);
@@ -73,6 +87,7 @@ export function StagePage() {
     };
   }, [unlock]);
   const speaking = useCueActive(cue);
+  // 背景音乐：后台关声音时停，说话时自动压低
   useBgm({ enabled: Boolean(state) && state?.soundEnabled !== false, ducked: speaking });
   const resting = connected && state?.mode === 'resting';
   const boardBusy = Boolean(state?.board || state?.code);
@@ -95,7 +110,7 @@ export function StagePage() {
       {state ? (
         <div className="live">
           <Safe name="board" onError={onRenderError}>
-            <Chalkboard board={state.board} />
+            <Chalkboard board={state.board} code={state.code} onWorkHealth={onWorkHealth} />
           </Safe>
           <div className="live__avatar">
             <Safe name="avatar" onError={onRenderError}>

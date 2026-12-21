@@ -1,6 +1,7 @@
 import { readFileSync, writeFileSync } from 'node:fs';
 import { join, resolve } from 'node:path';
 import { AvatarController } from './agent/avatar-controller';
+import { CodeStudio } from './agent/code-studio';
 import { Director } from './agent/director';
 import { LiveControl } from './agent/live-control';
 import { MessageScheduler } from './agent/message-scheduler';
@@ -98,10 +99,12 @@ async function main(): Promise<void> {
     config.isProduction ? [config.webDistDir] : [resolve(ROOT_DIR, 'web/public')],
     config.scene.rotateMs,
   );
+  const codeStudio = config.codeMode ? new CodeStudio({ llm, hub, moderator, liveLog, logger, dataDir: config.dataDir }) : null;
+  hub.onWorkHealth = (report) => codeStudio?.reportHealth(report);
 
   const director = new Director({
     scenes,
-    code: null,
+    code: codeStudio,
     aiName: config.aiName,
     modelLabel: config.modelLabel,
     llm,
@@ -164,6 +167,7 @@ async function main(): Promise<void> {
 
   scenes.start();
   guard.start();
+  void codeStudio?.cleanup();
   director.start();
 
   await app.listen({ host: config.server.host, port: config.server.port });

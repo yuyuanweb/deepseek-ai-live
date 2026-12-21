@@ -69,6 +69,7 @@ const EnvSchema = z
     STANDBY_FRESH_PRESENCE_SEC: z.coerce.number().min(0).max(3600).default(300),
     STANDBY_FRESH_GAP_SEC: z.coerce.number().min(0).max(3600).default(180),
     SCENE_ROTATE_MIN: z.coerce.number().min(1).max(240).default(10),
+    CODE_MODE: z.enum(['true', 'false', '1', '0']).default('true'),
 
     ALERT_WEBHOOK_KIND: z.enum(['feishu', 'wecom']).default('feishu'),
     ALERT_WEBHOOK_URL: optionalString,
@@ -205,6 +206,7 @@ function buildConfig() {
       summaryIntervalMs: env.LOG_SUMMARY_INTERVAL_MIN * 60_000,
     },
     scene: { rotateMs: env.SCENE_ROTATE_MIN * 60_000 },
+    codeMode: env.CODE_MODE === 'true' || env.CODE_MODE === '1',
     director: {
       batchSize: 6,
       prefetchLeadMs: 4_500,

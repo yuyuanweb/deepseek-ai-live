@@ -12,26 +12,8 @@ import { parsePeriod, parsePlace, periodAt, type SceneDirector } from '../stage/
 import type { StageHub } from '../stage/stage-hub';
 import type { SpeechSynthesizer } from '../tts/speech-synthesizer';
 import type { AvatarController } from './avatar-controller';
+import type { CodeStudio } from './code-studio';
 import { IdleTopics } from './idle-topics';
-
-export interface CodeStudioLike {
-  clearQueue(): void;
-  describeShownEdit(now?: number): string | null;
-  describeAccess(userName: string | undefined): string | null;
-  isRestricted(userName: string | undefined, now?: number): boolean;
-  cancel(): void;
-  request(
-    requirement: string,
-    userName: string | undefined,
-    edit?: boolean,
-  ): { kind: 'start' } | { kind: 'queued'; position: number; line: string } | { kind: 'refuse'; line: string };
-  takeReady(): { requirement: string; userName?: string; edit: boolean } | null;
-  run(
-    requirement: string,
-    userName: string | undefined,
-    edit?: boolean,
-  ): Promise<{ ok: boolean; line: string; brief?: string; retry?: { requirement: string; userName?: string } } | null>;
-}
 import { interactionLine, type Interaction } from './interactions';
 import {
   announceLine,
@@ -83,7 +65,7 @@ interface DirectorDeps {
   liveLog: LiveLog;
   logger: Logger;
   scenes: SceneDirector;
-  code: CodeStudioLike | null;
+  code: CodeStudio | null;
   options: DirectorOptions;
 }
 
