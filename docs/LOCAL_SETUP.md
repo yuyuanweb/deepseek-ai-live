@@ -37,7 +37,7 @@
 ## 三、克隆项目与安装依赖
 
 ```bash
-git clone <你的仓库地址>
+git clone https://github.com/yuyuanweb/deepseek-ai-live.git
 cd deepseek-ai-live
 pnpm install
 ```
