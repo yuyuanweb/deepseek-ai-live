@@ -101,7 +101,7 @@ TypeScript 全栈 + DeepSeek 流式对话与语音 + B 站二进制长连协议 
 
 满满的项目正反馈：
 
-![编程导航 26 年报喜](https://pic.yupi.icu/1/%E7%BC%96%E7%A8%8B%E5%AF%BC%E8%88%AA%2026%20%E5%B9%B4%E6%8A%A5%E5%96%9C%E6%88%AA%E5%9B%BE.png)
+![编程导航 26 年报喜](docs/images/offer-wall.webp)
 
 除教程外，编程导航的项目还提供：
 
@@ -112,7 +112,7 @@ TypeScript 全栈 + DeepSeek 流式对话与语音 + B 站二进制长连协议 
 | 1 对 1 答疑解惑 + 专属交流群 | ⭐️ 项目扩展思路，拉开区分度 |
 | 前端 + 后端万用项目模板 | ⭐️ 从学项目到拿 Offer 一条龙 |
 
-![](https://pic.yupi.icu/1/%E9%B1%BC%E7%9A%AE%E9%A1%B9%E7%9B%AE%E5%AE%9E%E6%88%98%E7%9A%84%E4%BC%98%E5%8A%BF%E5%A4%A7.jpeg)
+![](docs/images/course-advantages.webp)
 
 ## 三、更多介绍
 
@@ -260,14 +260,14 @@ docker compose up -d --build
 
 详细请见：[https://codefather.cn/course](https://codefather.cn/course)（在该页面右侧有教程推荐和学习建议）
 
-![](https://pic.yupi.icu/1/%E9%A1%B9%E7%9B%AE%E6%95%99%E7%A8%8B.png)
+![](docs/images/course-list.webp)
 
 欢迎加入 [编程导航](https://www.codefather.cn/vip)，加入后不仅可以全程跟学本项目，往期 **近 30 套原创项目教程** 也都可以无限回看。还能享受更多原创技术资料、学习和求职指导、上百场面试回放视频，开启你的编程起飞之旅~
 
 🧧 助力新项目学习，给大家发放 **限时编程导航优惠券**，扫码即可领券加入。加入三天内不满意可全额退款，欢迎加入体验，名额有限，速来学习！
 
-![](https://pic.yupi.icu/1/437345684-56411098-b60e-4267-8ba2-4ebc5d416afc.png)
+![](docs/images/vip-coupon.webp)
 
 1 天不到 1 块钱，绝对是对自己最值的投资！成为编程导航会员后，可以解锁近 30 套项目的教程和资料，PC 网站和 APP 都可以学习，如图：
 
-![](https://pic.yupi.icu/1/image-20250120113756426-20250422160856746.png)
+![](docs/images/codefather-platform.webp)
